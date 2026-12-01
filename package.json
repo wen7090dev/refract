@@ -1,0 +1,29 @@
+{
+  "name": "refract",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Refract — an open-source client mod for Fluxer (plugins for the web and desktop apps).",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "packageManager": "pnpm@11.6.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "build:dev": "node scripts/build.ts --dev",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify-patches": "node scripts/verify-patches.ts",
+    "smoke": "node scripts/smoke.ts",
+    "desktop": "node packages/desktop/src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.1.4",
+    "@types/node": "24.3.0",
+    "esbuild": "0.25.9",
+    "typescript": "5.9.2",
+    "vitest": "3.2.4"
+  }
+}

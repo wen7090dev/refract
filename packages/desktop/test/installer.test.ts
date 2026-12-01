@@ -1,0 +1,123 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readAsarFile, readAsarJson, writeAsar } from '../src/asar.ts';
+import { install, installedFluxerVersion, status, STUB_FILE, stubSource, uninstall } from '../src/installer.ts';
+
+let root: string;
+let options: { resourcesDir: string; dataDir: string; payloadDir: string };
+let originalAsar: Buffer;
+const fluxerPackage = { name: 'fluxer_desktop', version: '2026.1129.1', main: 'dist/main/index.js', type: 'module' };
+
+const file = (...parts: string[]): string => join(options.resourcesDir, ...parts);
+
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'refract-'));
+	options = { resourcesDir: join(root, 'resources'), dataDir: join(root, 'data'), payloadDir: join(root, 'payload') };
+	mkdirSync(join(options.resourcesDir, 'app.asar.unpacked', 'dist'), { recursive: true });
+	mkdirSync(options.payloadDir);
+	writeFileSync(file('app.asar.unpacked', 'dist', 'index.html'), '<html>');
+	originalAsar = writeAsar({ 'package.json': JSON.stringify(fluxerPackage), 'dist/main/index.js': '"use strict";' });
+	writeFileSync(file('app.asar'), originalAsar);
+	for (const name of ['main.js', 'preload.js', 'renderer.js']) writeFileSync(join(options.payloadDir, name), `// ${name}`);
+});
+
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe('asar', () => {
+	it('reads a file back from an archive', () => {
+		expect(readAsarJson(file('app.asar'), 'package.json')).toMatchObject({ name: 'fluxer_desktop' });
+	});
+});
+
+describe('installer', () => {
+	it('moves Fluxer aside and puts the Refract stub in its place', () => {
+		install(options);
+
+		expect(readFileSync(file('_app.asar'))).toEqual(originalAsar);
+		expect(existsSync(file('_app.asar.unpacked', 'dist', 'index.html'))).toBe(true);
+		expect(existsSync(file('app.asar.unpacked'))).toBe(false);
+
+		expect(readAsarJson(file('app.asar'), 'package.json')).toEqual({ ...fluxerPackage, main: STUB_FILE });
+		expect(readAsarFile(file('app.asar'), STUB_FILE).toString()).toContain("'_app.asar'");
+		expect(existsSync(join(options.dataDir, 'desktop', 'renderer.js'))).toBe(true);
+		expect(existsSync(join(options.dataDir, 'plugins'))).toBe(true);
+		expect(status(options)).toBe('installed');
+		expect(installedFluxerVersion(options.resourcesDir)).toBe('2026.1129.1');
+	});
+
+	it('is idempotent, so repair is just install', () => {
+		install(options);
+		install(options);
+		expect(readFileSync(file('_app.asar'))).toEqual(originalAsar);
+		expect(status(options)).toBe('installed');
+	});
+
+	it('restores the exact original layout on uninstall', () => {
+		install(options);
+		expect(uninstall(options)).toBe(true);
+
+		expect(readFileSync(file('app.asar'))).toEqual(originalAsar);
+		expect(existsSync(file('app.asar.unpacked', 'dist', 'index.html'))).toBe(true);
+		expect(existsSync(file('_app.asar'))).toBe(false);
+		expect(existsSync(file('_app.asar.unpacked'))).toBe(false);
+		expect(status(options)).toBe('not-installed');
+		expect(uninstall(options)).toBe(false);
+	});
+
+	it('refuses to touch an inconsistent install', () => {
+		writeFileSync(file('_app.asar'), originalAsar);
+		expect(status(options)).toBe('broken');
+		expect(() => install(options)).toThrow(/unexpected state/);
+	});
+
+	it('cleans up the folder left by the first, broken install method', () => {
+		mkdirSync(file('app'));
+		writeFileSync(file('app', '.refract'), '{}');
+		install(options);
+		expect(existsSync(file('app'))).toBe(false);
+	});
+
+	it('reports a missing payload', () => {
+		install(options);
+		rmSync(join(options.dataDir, 'desktop', 'preload.js'));
+		expect(status(options)).toBe('payload-missing');
+	});
+
+	it('boots an ES module Fluxer entry after loading Refract', () => {
+		const fakeAsar = join(root, 'boot', '_app.asar');
+		mkdirSync(join(fakeAsar, 'dist', 'main'), { recursive: true });
+		writeFileSync(join(fakeAsar, 'package.json'), JSON.stringify(fluxerPackage));
+		writeFileSync(
+			join(fakeAsar, 'dist', 'main', 'index.js'),
+			`import { writeFileSync } from 'node:fs';
+writeFileSync(process.env.TRACE, process.env.TRACE_SO_FAR + 'fluxer');`,
+		);
+		const payload = join(root, 'boot', 'payload', 'main.js');
+		mkdirSync(join(root, 'boot', 'payload'));
+		writeFileSync(payload, `process.env.TRACE_SO_FAR = 'refract,';`);
+		const stub = join(root, 'boot', STUB_FILE);
+		writeFileSync(stub, stubSource(payload, fluxerPackage.main));
+		const fakeElectron = join(root, 'boot', 'electron-mock.cjs');
+		writeFileSync(
+			fakeElectron,
+			`const Module = require('node:module');
+const load = Module._load;
+Module._load = function (request, ...rest) {
+	if (request === 'electron') return { app: { setAppPath: (p) => { globalThis.appPath = p; } } };
+	return load.call(this, request, ...rest);
+};
+process.resourcesPath = ${JSON.stringify(join(root, 'boot'))};`,
+		);
+
+		const trace = join(root, 'boot', 'trace.txt');
+		const result = spawnSync(process.execPath, ['--require', fakeElectron, stub], {
+			env: { ...process.env, TRACE: trace },
+			encoding: 'utf8',
+		});
+		expect(result.stderr).toBe('');
+		expect(readFileSync(trace, 'utf8')).toBe('refract,fluxer');
+	});
+});

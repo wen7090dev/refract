@@ -1,0 +1,65 @@
+import { contextBridge, webFrame } from 'electron';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { log } from './log.ts';
+import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
+
+const SKIPPED_PROTOCOLS = new Set(['file:', 'about:', 'data:', 'devtools:', 'chrome:', 'chrome-extension:']);
+
+function isFluxerFrame(): boolean {
+	if (!process.isMainFrame || SKIPPED_PROTOCOLS.has(location.protocol)) return false;
+	if (location.protocol === 'https:' || location.protocol === 'http:') {
+		return location.hostname === 'fluxer.app' || location.hostname.endsWith('.fluxer.app');
+	}
+	return true;
+}
+
+function userPlugins(directory: string): Array<{ name: string; code: string }> {
+	try {
+		return readdirSync(directory)
+			.filter((name) => name.endsWith('.js'))
+			.sort()
+			.map((name) => ({ name, code: `${readFileSync(join(directory, name), 'utf8')}\n//# sourceURL=refract-plugin:///${name}` }));
+	} catch {
+		return [];
+	}
+}
+
+// executeJavaScript only says "Script failed to execute", so the page reports its own error back.
+function run(code: string, label: string): void {
+	const wrapped = `(() => { try { ${code}\n; return null; } catch (error) { return String(error && error.stack || error); } })()`;
+	webFrame
+		.executeJavaScript(wrapped)
+		.then((error: unknown) => {
+			if (error) log('preload', `${label} threw in the page:`, error);
+		})
+		.catch((error: unknown) => log('preload', `${label} could not run`, error));
+}
+
+// Fluxer reconciles localStorage with its own store on startup and drops keys it does not know,
+// so on desktop Refract keeps its settings in a file next to the payload.
+function exposeSettingsStore(): void {
+	const settingsPath = join(__dirname, '..', 'settings.json');
+	contextBridge.exposeInMainWorld('RefractNative', {
+		readSettings: () => readSettingsFile(settingsPath),
+		writeSettings: (json: unknown) => {
+			try {
+				return writeSettingsFile(settingsPath, json);
+			} catch (error) {
+				log('preload', 'could not save settings', error);
+				return false;
+			}
+		},
+	});
+}
+
+if (isFluxerFrame()) {
+	log('preload', `injecting into ${location.href}`);
+	try {
+		exposeSettingsStore();
+		run(`${readFileSync(join(__dirname, 'renderer.js'), 'utf8')}\n//# sourceURL=refract:///renderer.js`, 'renderer.js');
+		for (const plugin of userPlugins(join(__dirname, '..', 'plugins'))) run(plugin.code, plugin.name);
+	} catch (error) {
+		log('preload', 'failed to inject', error);
+	}
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.types/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db

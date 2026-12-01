@@ -1,0 +1,181 @@
+import { Patcher } from '../patcher.ts';
+import type { PatchReport, PluginPatch } from '../patching/types.ts';
+import { isRecord, readJson, writeJson } from '../storage.ts';
+import { modules } from '../webpack/modules.ts';
+import { createSettings } from './settings.ts';
+import type { Plugin, PluginContext, PluginLogger, PluginSettings, ScopedPatcher, SettingsSchema } from './types.ts';
+
+const ID_PATTERN = /^[a-z][a-z0-9-]{1,40}$/;
+
+export interface PluginState {
+	plugin: Plugin;
+	enabled: boolean;
+	running: boolean;
+	needsReload: boolean;
+	reports: PatchReport[];
+	error: string | null;
+}
+
+function createLogger(id: string): PluginLogger {
+	const tag = `[Refract:${id}]`;
+	return {
+		info: (...args) => console.info(tag, ...args),
+		warn: (...args) => console.warn(tag, ...args),
+		error: (...args) => console.error(tag, ...args),
+	};
+}
+
+export class PluginManager {
+	readonly patcher = new Patcher();
+	private readonly states = new Map<string, PluginState>();
+	private readonly contexts = new Map<string, PluginContext>();
+	private readonly cleanups = new Map<string, Array<() => void>>();
+	private readonly choices: Record<string, unknown> = readJson('plugins', isRecord, {});
+	private readonly enabledAtBoot = new Set<string>();
+	private readonly listeners = new Set<() => void>();
+	private started = false;
+
+	register(plugin: Plugin): void {
+		if (!ID_PATTERN.test(plugin.id)) throw new Error(`Invalid plugin id "${plugin.id}"`);
+		if (this.states.has(plugin.id)) throw new Error(`Plugin "${plugin.id}" is already registered`);
+
+		const choice = this.choices[plugin.id];
+		const enabled = plugin.required === true || (typeof choice === 'boolean' ? choice : plugin.enabledByDefault === true);
+		if (enabled && !this.started) this.enabledAtBoot.add(plugin.id);
+
+		this.states.set(plugin.id, { plugin, enabled, running: false, needsReload: false, reports: [], error: null });
+		if (this.started && enabled) void this.start(plugin.id);
+		this.emit();
+	}
+
+	list(): PluginState[] {
+		return [...this.states.values()];
+	}
+
+	get(id: string): PluginState | undefined {
+		return this.states.get(id);
+	}
+
+	settingsOf(id: string): PluginSettings<SettingsSchema> {
+		const state = this.states.get(id);
+		if (!state) throw new Error(`Unknown plugin "${id}"`);
+		return this.context(state.plugin).settings;
+	}
+
+	self(id: string): Plugin | undefined {
+		return this.states.get(id)?.plugin;
+	}
+
+	subscribe(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
+	bootPatches(): PluginPatch[] {
+		const patches: PluginPatch[] = [];
+		for (const state of this.states.values()) {
+			if (!this.enabledAtBoot.has(state.plugin.id)) continue;
+			for (const patch of state.plugin.patches ?? []) patches.push({ ...patch, pluginId: state.plugin.id });
+		}
+		return patches;
+	}
+
+	recordReports(reports: readonly PatchReport[]): void {
+		for (const report of reports) {
+			this.states.get(report.pluginId)?.reports.push(report);
+			if (report.status !== 'applied') {
+				console.warn(`[Refract:${report.pluginId}] patch ${report.status}: ${report.find}`, report.error ?? '');
+			}
+		}
+		this.emit();
+	}
+
+	async startAll(): Promise<void> {
+		this.started = true;
+		for (const state of this.states.values()) {
+			if (state.enabled) await this.start(state.plugin.id);
+		}
+	}
+
+	async setEnabled(id: string, enabled: boolean): Promise<void> {
+		const state = this.states.get(id);
+		if (!state || state.enabled === enabled || state.plugin.required) return;
+
+		state.enabled = enabled;
+		this.choices[id] = enabled;
+		writeJson('plugins', this.choices);
+		if ((state.plugin.patches?.length ?? 0) > 0) {
+			state.needsReload = enabled !== this.enabledAtBoot.has(id);
+		}
+
+		if (enabled) await this.start(id);
+		else this.stop(id);
+		this.emit();
+	}
+
+	private context(plugin: Plugin): PluginContext {
+		const existing = this.contexts.get(plugin.id);
+		if (existing) return existing;
+
+		const owner = plugin.id;
+		const patcher: ScopedPatcher = {
+			before: (target, method, callback) => this.patcher.before(owner, target, method, callback),
+			after: (target, method, callback) => this.patcher.after(owner, target, method, callback),
+			instead: (target, method, callback) => this.patcher.instead(owner, target, method, callback),
+		};
+
+		const context: PluginContext = {
+			id: plugin.id,
+			logger: createLogger(plugin.id),
+			settings: createSettings<SettingsSchema>(plugin.id, plugin.settings ?? {}, () => this.emit()),
+			patcher,
+			modules,
+			onStop: (cleanup) => {
+				const list = this.cleanups.get(plugin.id) ?? [];
+				list.push(cleanup);
+				this.cleanups.set(plugin.id, list);
+			},
+		};
+		this.contexts.set(plugin.id, context);
+		return context;
+	}
+
+	private async start(id: string): Promise<void> {
+		const state = this.states.get(id);
+		if (!state || state.running) return;
+		try {
+			await state.plugin.start?.call(state.plugin, this.context(state.plugin));
+			state.running = true;
+			state.error = null;
+		} catch (error) {
+			state.error = String(error);
+			console.error(`[Refract:${id}] failed to start`, error);
+			this.stop(id);
+		}
+		this.emit();
+	}
+
+	private stop(id: string): void {
+		const state = this.states.get(id);
+		if (!state) return;
+		try {
+			if (state.running) state.plugin.stop?.call(state.plugin, this.context(state.plugin));
+		} catch (error) {
+			console.error(`[Refract:${id}] failed to stop`, error);
+		}
+		for (const cleanup of (this.cleanups.get(id) ?? []).reverse()) {
+			try {
+				cleanup();
+			} catch (error) {
+				console.error(`[Refract:${id}] cleanup threw`, error);
+			}
+		}
+		this.cleanups.delete(id);
+		this.patcher.unpatchAll(id);
+		state.running = false;
+	}
+
+	private emit(): void {
+		for (const listener of this.listeners) listener();
+	}
+}

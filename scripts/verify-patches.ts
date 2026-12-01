@@ -1,0 +1,109 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { bundledRendererDir, findResourcesDir } from '../packages/desktop/src/paths.ts';
+import { patchChunk } from '../packages/core/src/patching/patchEngine.ts';
+import type { PluginPatch } from '../packages/core/src/patching/types.ts';
+import { builtinPlugins } from '../packages/core/src/plugins/builtin/index.ts';
+import { settingsTabPatches } from '../packages/core/src/plugins/builtin/settingsTab.ts';
+
+const patchSets = [
+	{ id: 'settings-tab', patches: settingsTabPatches },
+	...builtinPlugins.map((plugin) => ({ id: plugin.id, patches: plugin.patches ?? [] })),
+];
+import { parseModuleMap, type ModuleMap } from '../packages/core/src/webpack/moduleMap.ts';
+
+interface Source {
+	label: string;
+	map: ModuleMap;
+	readFile(file: string): Promise<string>;
+}
+
+function desktopSource(): Source | null {
+	const resources = findResourcesDir('stable');
+	if (!resources) return null;
+	const renderer = bundledRendererDir(resources);
+	if (!existsSync(join(renderer, 'module-map.json'))) return null;
+	const map = parseModuleMap(JSON.parse(readFileSync(join(renderer, 'module-map.json'), 'utf8')));
+	return {
+		label: `desktop ${map.build.version}`,
+		map,
+		readFile: async (file) => readFileSync(join(renderer, file), 'utf8'),
+	};
+}
+
+async function webSource(origin: string): Promise<Source> {
+	const map = parseModuleMap(await (await fetch(`${origin}/module-map.json`)).json());
+	const html = await (await fetch(origin)).text();
+	const entry = /<script[^>]+data-fluxer-entry[^>]+src="([^"]+)"/.exec(html)?.[1] ?? /<script[^>]+src="([^"]+\/assets\/[^"]+)"/.exec(html)?.[1];
+	if (!entry) throw new Error(`Could not find the asset base in ${origin}`);
+	const assetBase = new URL('..', new URL(entry, origin)).href;
+
+	return {
+		label: `web ${map.build.version} (${map.build.channel})`,
+		map,
+		readFile: async (file) => {
+			const response = await fetch(new URL(file, assetBase));
+			if (!response.ok) throw new Error(`HTTP ${response.status} for ${file}`);
+			return response.text();
+		},
+	};
+}
+
+async function verify(source: Source): Promise<number> {
+	console.log(`\n== ${source.label}`);
+	let failures = 0;
+
+	for (const plugin of patchSets) {
+		for (const patch of plugin.patches) {
+			const pluginPatch: PluginPatch = { ...patch, pluginId: plugin.id };
+			const label = `${plugin.id} › ${String(patch.find)}`;
+			const files = patch.module ? (source.map.modules[patch.module]?.files ?? []) : [];
+
+			if (!patch.module) {
+				console.log(`  ?  ${label}: no "module" hint, skipped`);
+				continue;
+			}
+			if (files.length === 0) {
+				console.log(`  ✗  ${label}: ${patch.module} is not in module-map.json any more`);
+				failures++;
+				continue;
+			}
+
+			const statuses = await Promise.all(
+				files.map(async (file) => patchChunk(await source.readFile(file), [pluginPatch]).reports.map((r) => r.status)),
+			);
+			const flat = statuses.flat();
+			if (flat.includes('applied')) {
+				console.log(`  ✓  ${label}`);
+			} else {
+				const reports = statuses.flat().length === 0 ? 'find string not found' : flat.join(', ');
+				console.log(`  ✗  ${label}: ${reports}`);
+				failures++;
+			}
+		}
+	}
+	return failures;
+}
+
+const { values } = parseArgs({
+	options: {
+		web: { type: 'boolean', default: false },
+		desktop: { type: 'boolean', default: false },
+		origin: { type: 'string', default: 'https://web.fluxer.app' },
+	},
+});
+const both = !values.web && !values.desktop;
+let failures = 0;
+
+if (values.desktop || both) {
+	const desktop = desktopSource();
+	if (desktop) failures += await verify(desktop);
+	else console.log('\n== desktop: no local Fluxer install found, skipped');
+}
+if (values.web || both) {
+	failures += await verify(await webSource(values.origin));
+}
+
+console.log(failures === 0 ? '\nAll patches apply.' : `\n${failures} patch(es) need attention.`);
+process.exitCode = failures === 0 ? 0 : 1;

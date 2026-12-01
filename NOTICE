@@ -1,0 +1,11 @@
+Refract — a client mod for Fluxer
+Copyright (C) 2026 Refract contributors
+Licensed under the GNU Affero General Public License v3.0 or later (see LICENSE).
+
+Refract is not affiliated with, endorsed by or sponsored by Fluxer Platform AB.
+"Fluxer" is a trademark of Fluxer Platform AB, used here only to say what Refract is for.
+
+The runtime patching approach (capturing the bundler's module table, then rewriting module
+sources with "find + replace" patches) follows Fluke by TheKodeToad
+(https://github.com/TheKodeToad/Fluke, AGPL-3.0), which itself credits Vencord.
+The NoReplyPing plugin idea comes from Fluke.

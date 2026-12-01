@@ -1,0 +1,37 @@
+// Only the slice of Electron that Refract touches. Pulling in the real `electron`
+// package would download a whole Electron binary just for types.
+declare module 'electron' {
+	interface PreloadScriptRegistration {
+		type: 'frame' | 'service-worker';
+		id?: string;
+		filePath: string;
+	}
+
+	interface Session {
+		registerPreloadScript(script: PreloadScriptRegistration): string;
+	}
+
+	interface App {
+		on(event: 'session-created', listener: (session: Session) => void): this;
+		setAppPath(path: string): void;
+		getAppPath(): string;
+	}
+
+	interface WebFrame {
+		executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>;
+	}
+
+	interface ContextBridge {
+		exposeInMainWorld(key: string, api: Record<string, unknown>): void;
+	}
+
+	export const app: App;
+	export const webFrame: WebFrame;
+	export const contextBridge: ContextBridge;
+}
+
+declare namespace NodeJS {
+	interface Process {
+		readonly isMainFrame: boolean;
+	}
+}

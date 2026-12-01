@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Refract — client mod for Fluxer",
+  "short_name": "Refract",
+  "description": "Plugins for the Fluxer web app. Not affiliated with or endorsed by Fluxer Platform AB.",
+  "version": "0.1.0",
+  "content_scripts": [
+    {
+      "matches": ["https://web.fluxer.app/*"],
+      "js": ["renderer.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "refract@refract-mod",
+      "strict_min_version": "128.0"
+    }
+  }
+}
