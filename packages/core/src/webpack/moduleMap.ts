@@ -1,5 +1,7 @@
 export interface ModuleMapEntry {
-	id: number;
+	/** Missing when rspack inlined the module into another one, see concatenatedInto. */
+	id?: number;
+	concatenatedInto?: number;
 	chunkIds?: number[];
 	files?: string[];
 	exportMap?: Record<string, string>;
@@ -33,7 +35,7 @@ export class ModuleIndex {
 	constructor(map: ModuleMap) {
 		this.map = map;
 		for (const [path, entry] of Object.entries(map.modules)) {
-			this.byId.set(String(entry.id), path);
+			if (entry.id !== undefined) this.byId.set(String(entry.id), path);
 		}
 	}
 

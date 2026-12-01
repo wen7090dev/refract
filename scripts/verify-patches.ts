@@ -50,6 +50,16 @@ async function webSource(origin: string): Promise<Source> {
 	};
 }
 
+// A module that rspack inlined into another one lives in that module's files.
+function filesOf(map: ModuleMap, path: string): string[] {
+	const entry = map.modules[path];
+	if (!entry) return [];
+	if (entry.files) return entry.files;
+	if (entry.concatenatedInto === undefined) return [];
+	const host = Object.values(map.modules).find((candidate) => candidate.id === entry.concatenatedInto);
+	return host?.files ?? [];
+}
+
 async function verify(source: Source): Promise<number> {
 	console.log(`\n== ${source.label}`);
 	let failures = 0;
@@ -58,7 +68,7 @@ async function verify(source: Source): Promise<number> {
 		for (const patch of plugin.patches) {
 			const pluginPatch: PluginPatch = { ...patch, pluginId: plugin.id };
 			const label = `${plugin.id} › ${String(patch.find)}`;
-			const files = patch.module ? (source.map.modules[patch.module]?.files ?? []) : [];
+			const files = patch.module ? filesOf(source.map, patch.module) : [];
 
 			if (!patch.module) {
 				console.log(`  ?  ${label}: no "module" hint, skipped`);

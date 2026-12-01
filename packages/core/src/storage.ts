@@ -8,6 +8,7 @@ interface Backend {
 interface RefractNative {
 	readSettings(): string | null;
 	writeSettings(json: string): boolean;
+	openPluginsFolder?(): void;
 }
 
 declare global {

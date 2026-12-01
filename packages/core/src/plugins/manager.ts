@@ -92,9 +92,12 @@ export class PluginManager {
 
 	async startAll(): Promise<void> {
 		this.started = true;
-		for (const state of this.states.values()) {
-			if (state.enabled) await this.start(state.plugin.id);
-		}
+		// In parallel: a plugin waiting for a lazily loaded module must not hold the others back.
+		await Promise.all(
+			this.list()
+				.filter((state) => state.enabled)
+				.map((state) => this.start(state.plugin.id)),
+		);
 	}
 
 	async setEnabled(id: string, enabled: boolean): Promise<void> {
@@ -144,9 +147,11 @@ export class PluginManager {
 		const state = this.states.get(id);
 		if (!state || state.running) return;
 		try {
-			await state.plugin.start?.call(state.plugin, this.context(state.plugin));
 			state.running = true;
+			await state.plugin.start?.call(state.plugin, this.context(state.plugin));
 			state.error = null;
+			// Disabled while an async start was still waiting: undo what start just set up.
+			if (!state.enabled) this.stop(id);
 		} catch (error) {
 			state.error = String(error);
 			console.error(`[Refract:${id}] failed to start`, error);

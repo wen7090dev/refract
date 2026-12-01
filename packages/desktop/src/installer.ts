@@ -70,7 +70,8 @@ const log = (message) => {
 
 log('starting');
 try {
-	if (fs.existsSync(payload)) require(payload);
+	if (process.env.REFRACT_DISABLE === '1') log('REFRACT_DISABLE=1, starting Fluxer without Refract');
+	else if (fs.existsSync(payload)) require(payload);
 	else log('payload missing at ' + payload + ', starting Fluxer without it');
 } catch (error) {
 	log('payload failed, starting Fluxer without it: ' + (error && error.stack || error));

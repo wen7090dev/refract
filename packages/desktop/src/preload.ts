@@ -1,5 +1,5 @@
-import { contextBridge, webFrame } from 'electron';
-import { readdirSync, readFileSync } from 'node:fs';
+import { contextBridge, shell, webFrame } from 'electron';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { log } from './log.ts';
 import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
@@ -40,7 +40,12 @@ function run(code: string, label: string): void {
 // so on desktop Refract keeps its settings in a file next to the payload.
 function exposeSettingsStore(): void {
 	const settingsPath = join(__dirname, '..', 'settings.json');
+	const pluginsDir = join(__dirname, '..', 'plugins');
 	contextBridge.exposeInMainWorld('RefractNative', {
+		openPluginsFolder: () => {
+			mkdirSync(pluginsDir, { recursive: true });
+			void shell.openPath(pluginsDir);
+		},
 		readSettings: () => readSettingsFile(settingsPath),
 		writeSettings: (json: unknown) => {
 			try {

@@ -22,6 +22,12 @@ declare module 'electron' {
 		executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>;
 	}
 
+	interface Shell {
+		openPath(path: string): Promise<string>;
+	}
+
+	export const shell: Shell;
+
 	interface ContextBridge {
 		exposeInMainWorld(key: string, api: Record<string, unknown>): void;
 	}

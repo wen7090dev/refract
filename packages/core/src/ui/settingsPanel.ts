@@ -35,7 +35,10 @@ const CSS = `
 .refract-setting input[type="text"], .refract-setting input[type="number"], .refract-setting select {
   max-width: 280px; padding: 6px 8px; border-radius: var(--radius-md, 6px); border: 1px solid var(--background-modifier-accent, #3a3c43);
   background: var(--background-secondary, #2b2d33); color: inherit; }
-.refract-reload { margin-top: 12px; border: 0; border-radius: var(--radius-md, 6px); padding: 8px 12px; cursor: pointer;
+.refract-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.refract-secondary { border: 0; border-radius: var(--radius-md, 6px); padding: 8px 12px; cursor: pointer;
+  background: var(--background-modifier-hover, #2b2d33); color: var(--text-primary, #f2f3f5); }
+.refract-reload { border: 0; border-radius: var(--radius-md, 6px); padding: 8px 12px; cursor: pointer;
   background: var(--brand-primary, #4641d9); color: var(--text-on-brand-primary, #fff); }
 `;
 
@@ -160,7 +163,16 @@ export function mountPluginList(container: HTMLElement, manager: PluginManager):
 	const list = element('section', { ariaLabel: 'Plugins' });
 	const reloadButton = element('button', { type: 'button', className: 'refract-reload', hidden: true }, 'Reload now');
 	reloadButton.addEventListener('click', () => location.reload());
-	container.append(list, reloadButton);
+	const actions = element('div', { className: 'refract-actions' }, reloadButton);
+
+	const native = globalThis.RefractNative;
+	if (native?.openPluginsFolder) {
+		const openFolder = element('button', { type: 'button', className: 'refract-secondary' }, 'Open plugins folder');
+		openFolder.title = 'Drop .js plugin files here, then reload Fluxer.';
+		openFolder.addEventListener('click', () => native.openPluginsFolder?.());
+		actions.append(openFolder);
+	}
+	container.append(list, actions);
 
 	const render = (): void => {
 		const visible = manager.list().filter((state) => !state.plugin.required);
@@ -177,7 +189,7 @@ export function mountPluginList(container: HTMLElement, manager: PluginManager):
 	return () => {
 		unsubscribe();
 		list.remove();
-		reloadButton.remove();
+		actions.remove();
 	};
 }
 

@@ -17,35 +17,48 @@ function hasProps(value: unknown, props: readonly string[]): boolean {
 	}
 }
 
+// Export getters throw while a module is still initialising (circular imports), so read them defensively.
+function read(object: Exports, key: string): unknown {
+	try {
+		return object[key];
+	} catch {
+		return undefined;
+	}
+}
+
 function candidates(exports: unknown): unknown[] {
 	const object = asObject(exports);
 	if (!object) return [];
-	const values: unknown[] = [exports];
-	try {
-		for (const key of Object.keys(object)) values.push(object[key]);
-	} catch {
-		return values;
-	}
-	return values;
+	return [exports, ...Object.keys(object).map((key) => read(object, key))];
 }
 
+// Lookups below only return modules Fluxer has already run. Running a module ourselves, out of
+// Fluxer's own order, can leave it half-initialised in the module cache and crash the app later.
+function loadedExports(id: string | number): unknown {
+	return loadedModules().get(String(id))?.exports;
+}
+
+/** Runs a module if needed. Only safe once Fluxer has finished booting; prefer the lookups. */
 export function requireModule(id: string | number): unknown {
 	const require = getRequire();
-	if (!require) return undefined;
-	if (!(String(id) in require.m)) return undefined;
-	return require(id);
+	if (!require || !(String(id) in require.m)) return undefined;
+	try {
+		return require(id);
+	} catch {
+		return undefined;
+	}
 }
 
 export function byPath<T = unknown>(path: string): T | undefined {
-	const entry = moduleIndex()?.entry(path);
-	return entry ? (requireModule(entry.id) as T | undefined) : undefined;
+	const id = moduleIndex()?.entry(path)?.id;
+	return id === undefined ? undefined : (loadedExports(id) as T | undefined);
 }
 
 export function exportOf<T = unknown>(path: string, name: string): T | undefined {
 	const exports = asObject(byPath(path));
 	if (!exports) return undefined;
 	const key = moduleIndex()?.exportKey(path, name) ?? name;
-	return exports[key] as T | undefined;
+	return read(exports, key) as T | undefined;
 }
 
 export function storeOf<T = unknown>(path: string): T | undefined {
@@ -65,7 +78,7 @@ export function findByCode<T = unknown>(...snippets: string[]): T | undefined {
 	for (const id of factoryIds()) {
 		const source = factorySource(id);
 		if (source && snippets.every((snippet) => source.includes(snippet))) {
-			return requireModule(id) as T | undefined;
+			return loadedExports(id) as T | undefined;
 		}
 	}
 	return undefined;
@@ -76,16 +89,25 @@ export function waitFor<T>(find: () => T | undefined, timeoutMs = 30_000): Promi
 	if (found !== undefined) return Promise.resolve(found);
 
 	return new Promise((resolve, reject) => {
-		const timer = setTimeout(() => {
+		let scheduled: ReturnType<typeof setTimeout> | null = null;
+		const finish = (): void => {
+			clearTimeout(timer);
+			if (scheduled) clearTimeout(scheduled);
 			stop();
+		};
+		const timer = setTimeout(() => {
+			finish();
 			reject(new Error('Refract.modules.waitFor timed out'));
 		}, timeoutMs);
+		// Thousands of modules load at boot: check at most every 100 ms instead of after each one.
 		const stop = onModuleLoaded(() => {
-			const value = find();
-			if (value === undefined) return;
-			clearTimeout(timer);
-			stop();
-			resolve(value);
+			scheduled ??= setTimeout(() => {
+				scheduled = null;
+				const value = find();
+				if (value === undefined) return;
+				finish();
+				resolve(value);
+			}, 100);
 		});
 	});
 }
