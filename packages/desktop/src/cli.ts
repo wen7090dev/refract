@@ -1,7 +1,6 @@
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { install, installedFluxerVersion, status, uninstall } from './installer.ts';
-import { type Channel, dataDir, findResourcesDir } from './paths.ts';
+import { isCommand, runCommand } from './commands.ts';
 
 const USAGE = `Usage: pnpm desktop <command> [options]
 
@@ -31,37 +30,18 @@ function main(): number {
 		console.log(USAGE);
 		return command ? 0 : 1;
 	}
-
-	const channel: Channel = values.canary ? 'canary' : 'stable';
-	const resourcesDir = values.resources ? resolve(values.resources) : findResourcesDir(channel);
-	if (!resourcesDir) {
-		console.error(`Could not find a Fluxer ${channel} install. Pass --resources <path to the resources folder>.`);
+	if (!isCommand(command)) {
+		console.error(`Unknown command "${command}".\n\n${USAGE}`);
 		return 1;
 	}
-	const options = { resourcesDir, dataDir: dataDir(), payloadDir: resolve(import.meta.dirname, '../../../dist/desktop') };
 
-	switch (command) {
-		case 'install':
-		case 'repair':
-			install(options);
-			console.log(`Refract installed into ${resourcesDir}`);
-			console.log(`Extra plugins (.js) go in ${join(options.dataDir, 'plugins')}.`);
-			console.log('Fully quit Fluxer (tray icon > Quit) and start it again.');
-			return 0;
-		case 'uninstall':
-			console.log(uninstall(options) ? 'Refract removed. Restart Fluxer.' : 'Refract was not installed.');
-			return 0;
-		case 'status': {
-			const state = status(options);
-			const version = installedFluxerVersion(resourcesDir);
-			console.log(`Fluxer resources: ${resourcesDir}`);
-			console.log(`Refract: ${state}${version ? ` (installed on Fluxer ${version})` : ''}`);
-			return 0;
-		}
-		default:
-			console.error(`Unknown command "${command}".\n\n${USAGE}`);
-			return 1;
-	}
+	const lines = runCommand(command, {
+		channel: values.canary ? 'canary' : 'stable',
+		resourcesDir: values.resources ? resolve(values.resources) : undefined,
+		payloadDir: resolve(import.meta.dirname, '../../../dist/desktop'),
+	});
+	for (const line of lines) console.log(line);
+	return 0;
 }
 
 try {

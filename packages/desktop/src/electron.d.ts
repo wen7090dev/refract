@@ -13,6 +13,7 @@ declare module 'electron' {
 
 	interface App {
 		on(event: 'session-created', listener: (session: Session) => void): this;
+		on(event: 'will-quit', listener: () => void): this;
 		setAppPath(path: string): void;
 		getAppPath(): string;
 	}
@@ -33,5 +34,6 @@ declare module 'electron' {
 declare namespace NodeJS {
 	interface Process {
 		readonly isMainFrame: boolean;
+		readonly resourcesPath: string;
 	}
 }

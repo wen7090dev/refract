@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAsarFile, readAsarJson, writeAsar } from '../src/asar.ts';
-import { install, installedFluxerVersion, status, STUB_FILE, stubSource, uninstall } from '../src/installer.ts';
+import { AUTO_REPAIR_SCRIPT, fluxerVersion, install, status, STUB_ARCHIVE, STUB_FILE, stubSource, uninstall } from '../src/installer.ts';
 
 let root: string;
 let options: { resourcesDir: string; dataDir: string; payloadDir: string };
@@ -45,7 +45,8 @@ describe('installer', () => {
 		expect(existsSync(join(options.dataDir, 'desktop', 'renderer.js'))).toBe(true);
 		expect(existsSync(join(options.dataDir, 'plugins'))).toBe(true);
 		expect(status(options)).toBe('installed');
-		expect(installedFluxerVersion(options.resourcesDir)).toBe('2026.1129.1');
+		expect(fluxerVersion(options.resourcesDir)).toBe('2026.1129.1');
+		expect(readFileSync(file('app.asar'))).toEqual(readFileSync(join(options.dataDir, 'desktop', STUB_ARCHIVE)));
 	});
 
 	it('is idempotent, so repair is just install', () => {
@@ -93,7 +94,7 @@ describe('installer', () => {
 		writeFileSync(
 			join(fakeAsar, 'dist', 'main', 'index.js'),
 			`import { writeFileSync } from 'node:fs';
-writeFileSync(process.env.TRACE, process.env.TRACE_SO_FAR + 'fluxer');`,
+writeFileSync(process.env.TRACE, process.env.TRACE_SO_FAR + 'fluxer@' + process.env.TRACE_VERSION);`,
 		);
 		const payload = join(root, 'boot', 'payload', 'main.js');
 		mkdirSync(join(root, 'boot', 'payload'));
@@ -106,7 +107,7 @@ writeFileSync(process.env.TRACE, process.env.TRACE_SO_FAR + 'fluxer');`,
 			`const Module = require('node:module');
 const load = Module._load;
 Module._load = function (request, ...rest) {
-	if (request === 'electron') return { app: { setAppPath: (p) => { globalThis.appPath = p; } } };
+	if (request === 'electron') return { app: { setAppPath: () => {}, setVersion: (v) => { process.env.TRACE_VERSION = v; } } };
 	return load.call(this, request, ...rest);
 };
 process.resourcesPath = ${JSON.stringify(join(root, 'boot'))};`,
@@ -118,6 +119,54 @@ process.resourcesPath = ${JSON.stringify(join(root, 'boot'))};`,
 			encoding: 'utf8',
 		});
 		expect(result.stderr).toBe('');
-		expect(readFileSync(trace, 'utf8')).toBe('refract,fluxer');
+		expect(readFileSync(trace, 'utf8')).toBe('refract,fluxer@2026.1129.1');
 	});
+});
+
+describe.runIf(process.platform === 'win32')('auto-repair script', () => {
+	const runRepair = () =>
+		spawnSync(
+			'powershell.exe',
+			[
+				'-NoProfile',
+				'-ExecutionPolicy',
+				'Bypass',
+				'-File',
+				join(options.dataDir, 'desktop', AUTO_REPAIR_SCRIPT),
+				'-ResourcesDir',
+				options.resourcesDir,
+				'-StubPath',
+				join(options.dataDir, 'desktop', STUB_ARCHIVE),
+				'-PollSeconds',
+				'0',
+				'-IdleChecks',
+				'2',
+			],
+			{ encoding: 'utf8', timeout: 60_000 },
+		);
+
+	it('puts the stub back after a Fluxer update wiped it', () => {
+		install(options);
+		rmSync(file('_app.asar'));
+		rmSync(file('_app.asar.unpacked'), { recursive: true });
+		const updated = writeAsar({ 'package.json': JSON.stringify({ ...fluxerPackage, version: '2026.1201.1' }), 'dist/main/index.js': '"use strict";' });
+		writeFileSync(file('app.asar'), updated);
+		mkdirSync(file('app.asar.unpacked'));
+
+		const result = runRepair();
+		expect(`${result.stderr}${result.stdout}`).toBe('');
+		expect(result.status).toBe(0);
+		expect(readFileSync(file('_app.asar'))).toEqual(updated);
+		expect(existsSync(file('_app.asar.unpacked'))).toBe(true);
+		expect(status(options)).toBe('installed');
+		expect(fluxerVersion(options.resourcesDir)).toBe('2026.1201.1');
+	}, 70_000);
+
+	it('leaves things alone when there was no update', () => {
+		install(options);
+		const before = readFileSync(file('app.asar'));
+		expect(runRepair().status).toBe(0);
+		expect(readFileSync(file('app.asar'))).toEqual(before);
+		expect(status(options)).toBe('installed');
+	}, 70_000);
 });
