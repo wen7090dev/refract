@@ -1,7 +1,7 @@
 // Loads the locally installed Fluxer renderer in headless Chrome, with and without Refract,
 // under the same CSP as the desktop app, and prints what each run looks like.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -33,14 +33,20 @@ if (!resources || !chrome) {
 	process.exit(1);
 }
 const rendererDir = bundledRendererDir(resources);
+// Same order as the extension and the desktop preload: the core first, then each plugin.
+const refractFiles = new Map<string, string>([
+	['renderer.js', join(root, 'dist', 'renderer.js')],
+	...readdirSync(join(root, 'dist', 'plugins')).map((name): [string, string] => [name, join(root, 'dist', 'plugins', name)]),
+]);
 
 function serve(withRefract: boolean): Promise<Server> {
 	const nonce = 'refractsmoke';
 	const server = createServer((request, response) => {
 		const url = new URL(request.url ?? '/', 'http://localhost');
-		if (url.pathname === '/__refract/renderer.js') {
-			response.writeHead(200, { 'content-type': 'text/javascript' });
-			response.end(readFileSync(join(root, 'dist', 'renderer.js')));
+		if (url.pathname.startsWith('/__refract/')) {
+			const file = refractFiles.get(url.pathname.slice('/__refract/'.length));
+			response.writeHead(file ? 200 : 404, { 'content-type': 'text/javascript' });
+			response.end(file ? readFileSync(file) : '');
 			return;
 		}
 		const relative = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
@@ -50,7 +56,9 @@ function serve(withRefract: boolean): Promise<Server> {
 		let body: Buffer | string = readFileSync(file);
 		const headers: Record<string, string> = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' };
 		if (file.endsWith('index.html')) {
-			const inject = withRefract ? `<script nonce="${nonce}" src="/__refract/renderer.js"></script>` : '';
+			const inject = withRefract
+				? [...refractFiles.keys()].map((name) => `<script nonce="${nonce}" src="/__refract/${name}"></script>`).join('')
+				: '';
 			body = body.toString('utf8').replaceAll('{{CSP_NONCE_PLACEHOLDER}}', nonce).replace('<head>', `<head>${inject}`);
 			headers['content-security-policy'] =
 				`default-src 'self'; script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob:`;

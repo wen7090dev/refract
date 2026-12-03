@@ -22,7 +22,11 @@ beforeEach(() => {
 	originalAsar = writeAsar({ 'package.json': JSON.stringify(fluxerPackage), 'dist/main/index.js': '"use strict";' });
 	writeFileSync(file('app.asar'), originalAsar);
 	for (const name of ['main.js', 'preload.js', 'renderer.js']) writeFileSync(join(options.payloadDir, name), `// ${name}`);
+	mkdirSync(join(options.payloadDir, 'plugins'));
+	for (const name of ['member-count.js', 'silent-typing.js']) writeFileSync(join(options.payloadDir, 'plugins', name), `// ${name} v1`);
 });
+
+const pluginFile = (name: string): string => join(options.dataDir, 'plugins', name);
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -79,6 +83,27 @@ describe('installer', () => {
 		writeFileSync(file('app', '.refract'), '{}');
 		install(options);
 		expect(existsSync(file('app'))).toBe(false);
+	});
+
+	it('puts the bundled plugins in the plugins folder, next to the user ones', () => {
+		mkdirSync(join(options.dataDir, 'plugins'), { recursive: true });
+		writeFileSync(pluginFile('mine.js'), '// mine');
+		install(options);
+		expect(readFileSync(pluginFile('member-count.js'), 'utf8')).toBe('// member-count.js v1');
+		expect(readFileSync(pluginFile('silent-typing.js'), 'utf8')).toBe('// silent-typing.js v1');
+		expect(readFileSync(pluginFile('mine.js'), 'utf8')).toBe('// mine');
+	});
+
+	it('updates bundled plugins but never brings back one the user deleted', () => {
+		install(options);
+		rmSync(pluginFile('silent-typing.js'));
+		writeFileSync(join(options.payloadDir, 'plugins', 'member-count.js'), '// member-count.js v2');
+		writeFileSync(join(options.payloadDir, 'plugins', 'new-one.js'), '// new-one.js v1');
+
+		install(options);
+		expect(readFileSync(pluginFile('member-count.js'), 'utf8')).toBe('// member-count.js v2');
+		expect(existsSync(pluginFile('silent-typing.js'))).toBe(false);
+		expect(existsSync(pluginFile('new-one.js'))).toBe(true);
 	});
 
 	it('reports a missing payload', () => {

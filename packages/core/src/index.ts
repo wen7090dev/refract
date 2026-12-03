@@ -1,8 +1,7 @@
 import { patchChunk } from './patching/patchEngine.ts';
 import { installScriptGate, isAssetChunk } from './patching/scriptGate.ts';
-import { builtinPlugins } from './plugins/builtin/index.ts';
-import { createSettingsTab } from './plugins/builtin/settingsTab.ts';
 import { PluginManager } from './plugins/manager.ts';
+import { createSettingsTab } from './plugins/settingsTab.ts';
 import { definePlugin, type Plugin } from './plugins/types.ts';
 import { openSettingsPanel } from './ui/settingsPanel.ts';
 import { modules } from './webpack/modules.ts';
@@ -36,7 +35,6 @@ function boot(): void {
 
 	const manager = new PluginManager();
 	manager.register(createSettingsTab(manager, __REFRACT_VERSION__));
-	for (const plugin of builtinPlugins) manager.register(plugin);
 
 	globalThis.Refract = {
 		version: __REFRACT_VERSION__,

@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -33,7 +35,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - name: Check every built-in patch against the live web app
+      - name: Security check (secrets, sensitive files, authorship, eval, dependencies)
+        run: pnpm security
+      - name: Check every bundled plugin patch against the live web app
         run: pnpm verify-patches --web
 
   package:
@@ -62,6 +66,7 @@ jobs:
           path: |
             dist/installer/Refract-Installer.exe
             dist/Refract-extension.zip
+            dist/plugins/*.js
           if-no-files-found: error
 
   release:
@@ -81,4 +86,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --generate-notes
-          release/installer/Refract-Installer.exe release/Refract-extension.zip
+          release/installer/Refract-Installer.exe release/Refract-extension.zip release/plugins/*.js

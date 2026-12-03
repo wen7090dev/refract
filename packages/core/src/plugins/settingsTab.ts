@@ -1,8 +1,8 @@
-import type { PatchDefinition } from '../../patching/types.ts';
-import { mountPluginList } from '../../ui/settingsPanel.ts';
-import { findByProps } from '../../webpack/modules.ts';
-import type { PluginManager } from '../manager.ts';
-import { definePlugin, type Plugin } from '../types.ts';
+import type { PatchDefinition } from '../patching/types.ts';
+import { mountPluginList } from '../ui/settingsPanel.ts';
+import { findByProps } from '../webpack/modules.ts';
+import type { PluginManager } from './manager.ts';
+import { definePlugin, type Plugin } from './types.ts';
 
 interface ReactLike {
 	createElement(type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]): unknown;

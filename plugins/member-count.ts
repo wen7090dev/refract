@@ -1,4 +1,4 @@
-import { definePlugin } from '../types.ts';
+import { definePlugin } from '../packages/core/src/plugins/types.ts';
 
 interface GuildCounts {
 	memberCount: number;

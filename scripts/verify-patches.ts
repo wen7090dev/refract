@@ -1,17 +1,22 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { bundledRendererDir, findResourcesDir } from '../packages/desktop/src/paths.ts';
 import { patchChunk } from '../packages/core/src/patching/patchEngine.ts';
 import type { PluginPatch } from '../packages/core/src/patching/types.ts';
-import { builtinPlugins } from '../packages/core/src/plugins/builtin/index.ts';
-import { settingsTabPatches } from '../packages/core/src/plugins/builtin/settingsTab.ts';
+import { settingsTabPatches } from '../packages/core/src/plugins/settingsTab.ts';
+import type { Plugin } from '../packages/core/src/plugins/types.ts';
+import { parseModuleMap, type ModuleMap } from '../packages/core/src/webpack/moduleMap.ts';
+import { bundledPluginNames, bundledPluginPath } from './plugins.ts';
 
+const bundled = await Promise.all(
+	bundledPluginNames().map(async (name) => ((await import(pathToFileURL(bundledPluginPath(name)).href)) as { default: Plugin }).default),
+);
 const patchSets = [
 	{ id: 'settings-tab', patches: settingsTabPatches },
-	...builtinPlugins.map((plugin) => ({ id: plugin.id, patches: plugin.patches ?? [] })),
+	...bundled.map((plugin) => ({ id: plugin.id, patches: plugin.patches ?? [] })),
 ];
-import { parseModuleMap, type ModuleMap } from '../packages/core/src/webpack/moduleMap.ts';
 
 interface Source {
 	label: string;

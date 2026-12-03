@@ -4,7 +4,7 @@ import { type Channel, dataDir, findResourcesDir } from './paths.ts';
 
 export type Command = 'install' | 'repair' | 'uninstall' | 'status';
 
-export const COMMANDS: readonly Command[] = ['install', 'repair', 'uninstall', 'status'];
+const COMMANDS: readonly Command[] = ['install', 'repair', 'uninstall', 'status'];
 
 export function isCommand(value: unknown): value is Command {
 	return typeof value === 'string' && (COMMANDS as readonly string[]).includes(value);
@@ -29,7 +29,7 @@ export function runCommand(command: Command, { channel, resourcesDir, payloadDir
 			install(options);
 			return [
 				`Refract installed into ${resources}`,
-				`Extra plugins (.js) go in ${join(options.dataDir, 'plugins')}.`,
+				`Plugins (.js) are in ${join(options.dataDir, 'plugins')}.`,
 				'Start Fluxer again to load it. After a Fluxer update, Refract puts itself back once Fluxer is closed.',
 			];
 		case 'uninstall':

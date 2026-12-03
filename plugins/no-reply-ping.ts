@@ -1,4 +1,4 @@
-import { definePlugin, type PluginSettings } from '../types.ts';
+import { definePlugin, type PluginSettings } from '../packages/core/src/plugins/types.ts';
 
 const settings = {
 	mentionWithShift: {

@@ -1,6 +1,12 @@
 import { build, type BuildOptions } from 'esbuild';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { bundledPluginNames, bundledPluginPath } from './plugins.ts';
+
+interface ExtensionManifest {
+	content_scripts: Array<{ js: string[] }>;
+	[key: string]: unknown;
+}
 
 const root = resolve(import.meta.dirname, '..');
 const dist = join(root, 'dist');
@@ -44,11 +50,36 @@ await build({
 });
 copyFileSync(join(dist, 'renderer.js'), join(dist, 'desktop', 'renderer.js'));
 
+// Plugins are separate files that register themselves once renderer.js has run.
+const plugins = bundledPluginNames();
+for (const name of plugins) {
+	// Not minified: people open these files in the plugins folder to read or tweak them.
+	await build({
+		...shared,
+		minify: false,
+		banner: { js: `/*! Refract plugin "${name}" | AGPL-3.0-or-later | https://www.gnu.org/licenses/agpl-3.0.html */` },
+		stdin: {
+			contents: `import plugin from ${JSON.stringify(bundledPluginPath(name))};\nglobalThis.Refract?.plugins.register(plugin);\n`,
+			resolveDir: root,
+			loader: 'ts',
+		},
+		outfile: join(dist, 'plugins', `${name}.js`),
+		format: 'iife',
+		platform: 'browser',
+		target: ['chrome111', 'firefox128', 'safari16.4'],
+	});
+}
+cpSync(join(dist, 'plugins'), join(dist, 'desktop', 'plugins'), { recursive: true });
+
 const extensionDir = join(dist, 'extension');
 mkdirSync(extensionDir, { recursive: true });
-const manifest = JSON.parse(readFileSync(join(root, 'packages/extension/manifest.json'), 'utf8')) as Record<string, unknown>;
+const manifest = JSON.parse(readFileSync(join(root, 'packages/extension/manifest.json'), 'utf8')) as ExtensionManifest;
+for (const script of manifest.content_scripts) {
+	script.js = ['renderer.js', ...plugins.map((name) => `plugins/${name}.js`)];
+}
 writeFileSync(join(extensionDir, 'manifest.json'), `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
 copyFileSync(join(dist, 'renderer.js'), join(extensionDir, 'renderer.js'));
+cpSync(join(dist, 'plugins'), join(extensionDir, 'plugins'), { recursive: true });
 copyFileSync(join(root, 'LICENSE'), join(extensionDir, 'LICENSE'));
 
 console.log(`\nRefract ${version} built into ${dist}`);

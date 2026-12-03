@@ -1,11 +1,12 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readAsarJson, writeAsar } from './asar.ts';
 
-export const MARKER = 'refract.json';
+const MARKER = 'refract.json';
 export const STUB_FILE = 'index.cjs';
 export const STUB_ARCHIVE = 'stub.asar';
 export const AUTO_REPAIR_SCRIPT = 'auto-repair.ps1';
+const BUNDLED_RECORD = 'bundled-plugins.json';
 const PAYLOAD_FILES = ['main.js', 'preload.js', 'renderer.js'] as const;
 
 export interface InstallOptions {
@@ -33,7 +34,7 @@ function paths(resourcesDir: string) {
 	};
 }
 
-export function isRefractStub(asarPath: string): boolean {
+function isRefractStub(asarPath: string): boolean {
 	try {
 		return (readAsarJson(asarPath, MARKER) as { refract?: unknown }).refract === true;
 	} catch {
@@ -94,7 +95,7 @@ import(pathToFileURL(entry).href).catch((error) => {
 
 // Runs hidden after Fluxer quits. A Fluxer update replaces the whole install folder and wipes the
 // stub; this puts it back once Fluxer is closed again. Without an update it exits within a minute.
-export function autoRepairScript(): string {
+function autoRepairScript(): string {
 	return `param(
 	[Parameter(Mandatory)][string]$ResourcesDir,
 	[Parameter(Mandatory)][string]$StubPath,
@@ -199,8 +200,8 @@ export function install({ resourcesDir, dataDir, payloadDir }: InstallOptions): 
 	const fluxer = readFluxerPackage(alreadyInstalled ? p.original : p.asar);
 	const desktopDir = join(dataDir, 'desktop');
 	mkdirSync(desktopDir, { recursive: true });
-	mkdirSync(join(dataDir, 'plugins'), { recursive: true });
 	for (const file of PAYLOAD_FILES) copyFileSync(join(payloadDir, file), join(desktopDir, file));
+	installBundledPlugins(join(payloadDir, 'plugins'), dataDir);
 	writeFileSync(join(desktopDir, AUTO_REPAIR_SCRIPT), autoRepairScript());
 
 	const stubPath = join(desktopDir, STUB_ARCHIVE);
@@ -239,6 +240,30 @@ export function install({ resourcesDir, dataDir, payloadDir }: InstallOptions): 
 	}
 
 	removeLegacyInstall(p.legacyAppDir);
+}
+
+// The plugins shipped with Refract land in the same folder as the user's own, so they can be seen,
+// edited or deleted there. A bundled plugin the user deleted stays deleted on the next install.
+function installBundledPlugins(sourceDir: string, dataDir: string): void {
+	const pluginsDir = join(dataDir, 'plugins');
+	const recordPath = join(dataDir, BUNDLED_RECORD);
+	mkdirSync(pluginsDir, { recursive: true });
+
+	let known: string[] = [];
+	try {
+		const parsed: unknown = JSON.parse(readFileSync(recordPath, 'utf8'));
+		if (Array.isArray(parsed)) known = parsed.filter((name): name is string => typeof name === 'string');
+	} catch {
+		known = [];
+	}
+
+	const shipped = existsSync(sourceDir) ? readdirSync(sourceDir).filter((name) => name.endsWith('.js')) : [];
+	for (const name of shipped) {
+		const target = join(pluginsDir, name);
+		if (known.includes(name) && !existsSync(target)) continue;
+		copyFileSync(join(sourceDir, name), target);
+	}
+	writeFileSync(recordPath, `${JSON.stringify([...new Set([...known, ...shipped])].sort(), null, 2)}\n`);
 }
 
 // Versions before 0.1.1 dropped a resources/app folder, which Electron 44 ignores.
