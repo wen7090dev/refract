@@ -64,12 +64,12 @@ function scanBuilt(path: string): void {
 shipped.forEach(scanBuilt);
 if (!existsSync(join(root, 'dist', 'renderer.js'))) console.log('note: no build found, run "pnpm build" first to check the shipped files too');
 
-// pnpm sets npm_execpath to its own entry point, which avoids going through a shell for pnpm.cmd on Windows.
-const pnpm = process.env.npm_execpath;
+// On Windows pnpm is a .cmd shim, which only cmd.exe can start.
+const audit = ['pnpm', 'audit', '--audit-level', 'moderate'];
 try {
 	const options = { cwd: root, stdio: 'pipe', encoding: 'utf8' } as const;
-	if (pnpm?.endsWith('.js') || pnpm?.endsWith('.cjs')) execFileSync(process.execPath, [pnpm, 'audit', '--audit-level', 'moderate'], options);
-	else execFileSync('pnpm', ['audit', '--audit-level', 'moderate'], options);
+	if (process.platform === 'win32') execFileSync('cmd.exe', ['/d', '/s', '/c', audit.join(' ')], options);
+	else execFileSync(audit[0]!, audit.slice(1), options);
 } catch (error) {
 	const output = String((error as { stdout?: string }).stdout ?? error);
 	problems.push(`pnpm audit reported vulnerable dependencies:\n${output.trim()}`);
