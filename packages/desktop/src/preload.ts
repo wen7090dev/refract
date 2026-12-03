@@ -3,6 +3,10 @@ import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { log } from './log.ts';
 import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
+import { fetchReleases, installRelease } from './updater.ts';
+
+declare const __REFRACT_VERSION__: string;
+declare const __REFRACT_REPO__: string;
 
 const SKIPPED_PROTOCOLS = new Set(['file:', 'about:', 'data:', 'devtools:', 'chrome:', 'chrome-extension:']);
 
@@ -42,6 +46,18 @@ function exposeSettingsStore(): void {
 	const settingsPath = join(__dirname, '..', 'settings.json');
 	const pluginsDir = join(__dirname, '..', 'plugins');
 	contextBridge.exposeInMainWorld('RefractNative', {
+		updates: {
+			releases: () => fetchReleases(__REFRACT_REPO__),
+			install: async (version: unknown) => {
+				if (typeof version !== 'string') throw new Error('Expected a version');
+				const release = (await fetchReleases(__REFRACT_REPO__)).find((candidate) => candidate.version === version);
+				if (!release) throw new Error(`Release ${version} not found`);
+				const target = { repo: __REFRACT_REPO__, currentVersion: __REFRACT_VERSION__, desktopDir: __dirname, pluginsDir };
+				const installed = await installRelease(release, target);
+				log('preload', `updated to ${version}: ${installed.join(', ')}`);
+				return installed;
+			},
+		},
 		openPluginsFolder: () => {
 			mkdirSync(pluginsDir, { recursive: true });
 			void shell.openPath(pluginsDir);

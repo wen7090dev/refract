@@ -1,5 +1,6 @@
 import type { PatchDefinition } from '../patching/types.ts';
 import { mountPluginList } from '../ui/settingsPanel.ts';
+import type { Updater } from '../updates/updater.ts';
 import { findByProps } from '../webpack/modules.ts';
 import type { PluginManager } from './manager.ts';
 import { definePlugin, type Plugin } from './types.ts';
@@ -60,11 +61,11 @@ function PlugIcon({ size = 20, className }: IconProps) {
 	);
 }
 
-export function createSettingsTab(manager: PluginManager, version: string): Plugin {
+export function createSettingsTab(manager: PluginManager, updater: Updater): Plugin {
 	function SettingsTab() {
 		const { createElement, useEffect, useRef } = getReact();
 		const ref = useRef<HTMLDivElement>(null);
-		useEffect(() => (ref.current ? mountPluginList(ref.current, manager) : undefined), []);
+		useEffect(() => (ref.current ? mountPluginList(ref.current, manager, updater) : undefined), []);
 
 		return createElement(
 			'div',
@@ -72,7 +73,7 @@ export function createSettingsTab(manager: PluginManager, version: string): Plug
 			createElement(
 				'p',
 				{ className: 'refract-muted refract-intro' },
-				`Refract ${version} · Plugins run inside Fluxer and can act as you. Only install plugins you trust.`,
+				'Plugins run inside Fluxer and can act as you. Only install plugins you trust.',
 			),
 			createElement('div', { ref }),
 		);
@@ -83,7 +84,7 @@ export function createSettingsTab(manager: PluginManager, version: string): Plug
 		name: 'Settings tab',
 		description: 'Adds Refract to Fluxer user settings.',
 		authors: ['Refract contributors'],
-		version,
+		version: updater.version,
 		required: true,
 		patches: settingsTabPatches,
 		tabDescriptor: () => ({ type: TAB_TYPE, category: TAB_TYPE, label: 'Plugins', icon: PlugIcon }),

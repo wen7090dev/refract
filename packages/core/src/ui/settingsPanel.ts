@@ -1,64 +1,8 @@
 import type { PluginManager, PluginState } from '../plugins/manager.ts';
 import type { SettingDefinition } from '../plugins/types.ts';
-
-const STYLE_ID = 'refract-settings-style';
-
-const CSS = `
-.refract-backdrop { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center;
-  padding: 16px; background: rgb(0 0 0 / 0.6); }
-.refract-dialog { width: min(640px, 100%); max-height: min(80vh, 720px); overflow: auto; border-radius: 12px;
-  padding: 20px; background: var(--background-primary, #1e1f24); color: var(--text-primary, #f2f3f5);
-  font: 14px/1.45 var(--font-sans, system-ui, sans-serif); box-shadow: 0 16px 48px rgb(0 0 0 / 0.4); }
-.refract-tab { color: var(--text-primary, #f2f3f5); font: 14px/1.45 var(--font-sans, system-ui, sans-serif); }
-.refract-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.refract-header h2 { margin: 0; font-size: 18px; }
-.refract-close { border: 0; border-radius: var(--radius-md, 6px); padding: 6px 10px; cursor: pointer;
-  background: var(--background-modifier-hover, #2b2d33); color: inherit; }
-.refract-plugin { border-top: 1px solid var(--background-modifier-accent, #3a3c43); padding: 12px 0; }
-.refract-plugin-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.refract-plugin h3 { margin: 0 0 2px; font-size: 15px; }
-.refract-muted { margin: 0; color: var(--text-secondary, #b5bac1); }
-.refract-notice { margin: 6px 0 0; color: var(--status-warning, #f0b232); }
-.refract-error { margin: 6px 0 0; color: var(--status-danger, #f23f43); }
-.refract-intro { margin-bottom: 8px; }
-.refract-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.refract-switch { appearance: none; position: relative; flex-shrink: 0; width: 40px; height: 24px; margin: 0;
-  border-radius: var(--radius-full, 999px); background: var(--background-modifier-accent, #4e5058); cursor: pointer;
-  transition: background-color 0.15s ease; }
-.refract-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
-  border-radius: 50%; background: #fff; transition: transform 0.15s ease; }
-.refract-switch:checked { background: var(--brand-primary, #4641d9); }
-.refract-switch:checked::after { transform: translateX(16px); }
-.refract-switch:focus-visible { outline: 2px solid var(--brand-primary-light, #8a87ff); outline-offset: 2px; }
-.refract-empty { padding: 12px 0; color: var(--text-secondary, #b5bac1); }
-.refract-setting { display: grid; gap: 4px; margin: 10px 0 0 4px; }
-.refract-setting input[type="text"], .refract-setting input[type="number"], .refract-setting select {
-  max-width: 280px; padding: 6px 8px; border-radius: var(--radius-md, 6px); border: 1px solid var(--background-modifier-accent, #3a3c43);
-  background: var(--background-secondary, #2b2d33); color: inherit; }
-.refract-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.refract-secondary { border: 0; border-radius: var(--radius-md, 6px); padding: 8px 12px; cursor: pointer;
-  background: var(--background-modifier-hover, #2b2d33); color: var(--text-primary, #f2f3f5); }
-.refract-reload { border: 0; border-radius: var(--radius-md, 6px); padding: 8px 12px; cursor: pointer;
-  background: var(--brand-primary, #4641d9); color: var(--text-on-brand-primary, #fff); }
-`;
-
-function ensureStyle(): void {
-	if (document.getElementById(STYLE_ID)) return;
-	const style = document.createElement('style');
-	style.id = STYLE_ID;
-	style.textContent = CSS;
-	document.head.append(style);
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(
-	tag: K,
-	props: Partial<HTMLElementTagNameMap[K]> = {},
-	...children: Array<Node | string>
-): HTMLElementTagNameMap[K] {
-	const node = Object.assign(document.createElement(tag), props);
-	node.append(...children);
-	return node;
-}
+import type { Updater } from '../updates/updater.ts';
+import { element, ensureStyle } from './dom.ts';
+import { mountUpdates } from './updatesSection.ts';
 
 function settingControl(manager: PluginManager, state: PluginState, key: string, definition: SettingDefinition): HTMLElement {
 	const settings = manager.settingsOf(state.plugin.id);
@@ -158,8 +102,9 @@ function pluginCard(manager: PluginManager, state: PluginState): HTMLElement {
 	return card;
 }
 
-export function mountPluginList(container: HTMLElement, manager: PluginManager): () => void {
+export function mountPluginList(container: HTMLElement, manager: PluginManager, updater: Updater): () => void {
 	ensureStyle();
+	const unmountUpdates = mountUpdates(container, updater);
 	const list = element('section', { ariaLabel: 'Plugins' });
 	const reloadButton = element('button', { type: 'button', className: 'refract-reload', hidden: true }, 'Reload now');
 	reloadButton.addEventListener('click', () => location.reload());
@@ -188,12 +133,13 @@ export function mountPluginList(container: HTMLElement, manager: PluginManager):
 	render();
 	return () => {
 		unsubscribe();
+		unmountUpdates();
 		list.remove();
 		actions.remove();
 	};
 }
 
-export function openSettingsPanel(manager: PluginManager): void {
+export function openSettingsPanel(manager: PluginManager, updater: Updater): void {
 	if (document.querySelector('.refract-backdrop')) return;
 	ensureStyle();
 
@@ -202,13 +148,13 @@ export function openSettingsPanel(manager: PluginManager): void {
 	const dialog = element(
 		'div',
 		{ className: 'refract-dialog' },
-		element('header', { className: 'refract-header' }, element('h2', { id: 'refract-title' }, 'Refract plugins'), closeButton),
+		element('header', { className: 'refract-header' }, element('h2', { id: 'refract-title' }, 'Refract'), closeButton),
 	);
 	dialog.setAttribute('role', 'dialog');
 	dialog.setAttribute('aria-modal', 'true');
 	dialog.setAttribute('aria-labelledby', 'refract-title');
 	const backdrop = element('div', { className: 'refract-backdrop' }, dialog);
-	const unmount = mountPluginList(dialog, manager);
+	const unmount = mountPluginList(dialog, manager, updater);
 
 	const close = (): void => {
 		unmount();

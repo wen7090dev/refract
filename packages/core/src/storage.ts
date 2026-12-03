@@ -1,3 +1,5 @@
+import type { ReleaseInfo } from './updates/version.ts';
+
 const PREFIX = 'refract:v1:';
 
 interface Backend {
@@ -5,10 +7,17 @@ interface Backend {
 	set(key: string, value: string): void;
 }
 
+export interface NativeUpdates {
+	releases(): Promise<ReleaseInfo[]>;
+	install(version: string): Promise<string[]>;
+}
+
+// What the desktop preload exposes to the page. Absent in the browser extension.
 interface RefractNative {
 	readSettings(): string | null;
 	writeSettings(json: string): boolean;
 	openPluginsFolder?(): void;
+	updates?: NativeUpdates;
 }
 
 declare global {

@@ -11,8 +11,16 @@
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": false
+    },
+    {
+      "matches": ["https://web.fluxer.app/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED",
+      "all_frames": false
     }
   ],
+  "host_permissions": ["https://api.github.com/*"],
   "browser_specific_settings": {
     "gecko": {
       "id": "refract@refract-mod",

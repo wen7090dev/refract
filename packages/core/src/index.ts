@@ -4,10 +4,13 @@ import { PluginManager } from './plugins/manager.ts';
 import { createSettingsTab } from './plugins/settingsTab.ts';
 import { definePlugin, type Plugin } from './plugins/types.ts';
 import { openSettingsPanel } from './ui/settingsPanel.ts';
+import { watchForUpdates } from './ui/updatesSection.ts';
+import { Updater } from './updates/updater.ts';
 import { modules } from './webpack/modules.ts';
 import { captureWebpackRequire, whenRequireReady } from './webpack/registry.ts';
 
 declare const __REFRACT_VERSION__: string;
+declare const __REFRACT_REPO__: string;
 
 interface RefractGlobal {
 	version: string;
@@ -20,6 +23,7 @@ interface RefractGlobal {
 	};
 	definePlugin: typeof definePlugin;
 	openSettings(): void;
+	checkForUpdates(): Promise<void>;
 }
 
 declare global {
@@ -34,7 +38,9 @@ function boot(): void {
 	if (globalThis.Refract) return;
 
 	const manager = new PluginManager();
-	manager.register(createSettingsTab(manager, __REFRACT_VERSION__));
+	const updater = new Updater(__REFRACT_VERSION__, __REFRACT_REPO__);
+	const openSettings = (): void => openSettingsPanel(manager, updater);
+	manager.register(createSettingsTab(manager, updater));
 
 	globalThis.Refract = {
 		version: __REFRACT_VERSION__,
@@ -46,7 +52,8 @@ function boot(): void {
 			self: (id) => manager.self(id),
 		},
 		definePlugin,
-		openSettings: () => openSettingsPanel(manager),
+		openSettings,
+		checkForUpdates: () => updater.check(),
 	};
 
 	captureWebpackRequire();
@@ -68,12 +75,14 @@ function boot(): void {
 			if (!isShortcut(event)) return;
 			event.preventDefault();
 			event.stopPropagation();
-			openSettingsPanel(manager);
+			openSettings();
 		},
 		true,
 	);
 
 	void Promise.all([whenRequireReady(), modules.ready()]).then(() => manager.startAll());
+	watchForUpdates(updater, openSettings);
+	updater.start();
 	console.info(`[Refract] v${__REFRACT_VERSION__} loaded. Ctrl+Alt+Shift+R opens the plugin settings.`);
 }
 

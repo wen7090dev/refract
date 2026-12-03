@@ -4,6 +4,7 @@
   "private": true,
   "description": "Refract — an open-source client mod for Fluxer (plugins for the web and desktop apps).",
   "license": "AGPL-3.0-or-later",
+  "repository": "github:wen7090dev/refract",
   "type": "module",
   "packageManager": "pnpm@11.6.0",
   "engines": {
@@ -19,6 +20,7 @@
     "smoke": "node scripts/smoke.ts",
     "security": "node scripts/security.ts",
     "build:installer": "node scripts/build-installer.ts",
+    "release-assets": "node scripts/release-assets.ts",
     "desktop": "node packages/desktop/src/cli.ts"
   },
   "devDependencies": {
