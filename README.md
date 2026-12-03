@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner.png" alt="Refract, open-source client mod for Fluxer" width="720"></p>
+
 # Refract
 
 An open-source client mod for [Fluxer](https://fluxer.com), in the spirit of BetterDiscord and Vencord.
@@ -13,12 +15,14 @@ Themes are not part of Refract: Fluxer already has themes and Quick CSS built in
 - [Plugins](#plugins)
 - [Install](#install)
 - [Using Refract](#using-refract)
+- [Updates](#updates)
 - [Writing a plugin](#writing-a-plugin)
 - [Plugin API](#plugin-api)
 - [How it works](#how-it-works)
 - [Development](#development)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
+- [Community](#community)
 - [License and credits](#license-and-credits)
 
 ## Features
@@ -26,6 +30,7 @@ Themes are not part of Refract: Fluxer already has themes and Quick CSS built in
 - **Plugins as plain files.** Every plugin, including the ones Refract ships, is a single `.js` file in the plugins folder. You can read it, change it or delete it.
 - **Settings inside Fluxer.** A **Refract** tab in Fluxer's user settings turns plugins on and off and shows their options.
 - **Desktop and web.** The same plugins run in the Fluxer desktop app (Windows installer) and on web.fluxer.app (Chrome, Edge, Firefox 128+).
+- **Updates itself.** Refract tells you inside Fluxer when a new version is out, on the Stable or Beta channel you choose, and installs it in one click on desktop.
 - **Survives Fluxer updates.** On Windows, Refract puts itself back after Fluxer updates itself.
 - **Easy to undo.** Uninstalling restores Fluxer's files exactly as they were. A safe mode starts Fluxer without Refract.
 - **No `eval`, no CSP removal.** Fluxer's security policy stays in place.
@@ -38,6 +43,8 @@ Themes are not part of Refract: Fluxer already has themes and Quick CSS built in
 | **NoReplyPing** | `no-reply-ping.js` | Replies no longer mention the author by default. Shift+Reply still does (can be turned off). |
 | **SilentTyping** | `silent-typing.js` | Other people no longer see "… is typing" while you write. You still see it for yourself. |
 | **MemberCount** | `member-count.js` | Shows how many members are online, and in total, under the community name. |
+| **ClearURLs** | `clear-urls.js` | Removes tracking parameters (`utm_*`, `fbclid`, `si=`…) from links in the messages you send or edit. Code is left alone. |
+| **ReadAll** | `read-all.js` | Adds a button above your communities that marks every channel as read, with an optional confirmation. |
 
 Their sources are in [`plugins/`](plugins). Each one is built into its own file in `dist/plugins/` and attached to every [release](../../releases).
 
@@ -79,7 +86,7 @@ The desktop installer is Windows only for now. From the sources, `pnpm desktop i
 ## Using Refract
 
 - **Settings**: **User settings → Refract**, or press **Ctrl+Alt+Shift+R** anywhere in Fluxer.
-- **Plugins that rewrite Fluxer's code** (NoReplyPing, SilentTyping) need a reload after being turned on or off. The settings tab says when.
+- **Plugins that rewrite Fluxer's code** (NoReplyPing, SilentTyping, ClearURLs) need a reload after being turned on or off. The settings tab says when.
 - **Plugins folder**: `%APPDATA%\Refract\plugins` (Windows), `~/Library/Application Support/Refract/plugins` (macOS), `~/.config/refract/plugins` (Linux).
   Files are loaded in alphabetical order when Fluxer starts.
 - **Removing a plugin**: delete its file. Refract never puts back a plugin you deleted.
@@ -87,6 +94,23 @@ The desktop installer is Windows only for now. From the sources, `pnpm desktop i
 - **Fluxer updates** replace Fluxer's files and remove Refract. When you quit Fluxer, a small hidden script waits for the
   update to finish and puts Refract back once Fluxer is closed. Without an update it stops after about a minute.
   If something goes wrong, run the installer again and pick **Install or repair**.
+
+## Updates
+
+Open **User settings → Refract**. The **Updates** box shows your version and lets you choose:
+
+- **Update channel**: **Stable** only gets tested releases. **Beta** also gets early versions (`1.2.0-beta.1`…), which may break.
+  Going back to Stable never downgrades you: you keep your version until a newer stable one is out.
+- **Check automatically**: on by default, 20 seconds after Fluxer starts and then every 6 hours. **Check now** checks right away.
+
+When a new version is out, a small notice appears in the corner of Fluxer.
+
+- **Desktop**: click **Update now**, then **Reload Fluxer**. Refract downloads the new version from this repository's GitHub releases,
+  checks every file against the release's `SHA256SUMS` and only then replaces its files. The official plugins you have installed
+  are updated at the same time; your own plugins are never touched.
+- **Browser**: click **Download** to get the new `Refract-extension.zip`, then load it again.
+
+Update checks only contact `api.github.com` and `github.com`. Turn off **Check automatically** to never contact them.
 
 ## Writing a plugin
 
@@ -249,9 +273,10 @@ desktop app ships. The web app does not always serve it; use `findByProps` as a 
 packages/core/       runtime injected into the page: module capture, patch engine, plugin manager, settings UI
 packages/desktop/    Electron payload (main, preload), installer and CLI
 packages/extension/  browser extension manifest (MV3)
-plugins/             plugins shipped with Refract, one file each
+plugins/             plugins shipped with Refract, one file each (tests in plugins/test/)
 examples/plugins/    single-file plugin example
-scripts/             build, installer, security check, patch verification, smoke test
+scripts/             build, installer, release files, security check, patch verification, smoke test
+assets/              logo and banner
 ```
 
 ## Development
@@ -274,17 +299,22 @@ pnpm desktop install    # installs your build into the Fluxer desktop app (quit 
 | `pnpm verify-patches [--web] [--desktop]` | Checks every patch against the installed desktop app and the live web app. Run it first after a Fluxer update. |
 | `pnpm smoke` | Loads the installed Fluxer in headless Chrome, with and without Refract, under the desktop security policy, and compares both. |
 | `pnpm security` | Security check, run before every release (see below). |
+| `pnpm release-assets` | Gathers the files the in-app updater downloads, with their `SHA256SUMS`, into `dist/release/`. |
 
 **Debugging the real app**: start `Fluxer.exe --remote-debugging-port=9339` and open `chrome://inspect`.
 Refract's startup log is `%APPDATA%\Refract\refract.log`.
 
 **Continuous integration** runs the type check, tests, build, security check and patch verification on every push and
-every day. Pushing a `v*` tag builds the installer, the extension and the plugins on Windows and publishes them as a GitHub release.
+every day. Pushing a `v*` tag builds the installer, the extension, the plugins and the update files on Windows and publishes them as a
+GitHub release. A tag with a suffix, such as `v0.3.0-beta.1`, is published as a pre-release: only the Beta channel offers it.
 
 **Releasing**:
 
+Set the version in `package.json` first (`0.3.0`, or `0.3.0-beta.1` for a beta), then:
+
 ```powershell
 pnpm security
+git commit -am "chore: release 0.3.0"
 git tag v0.3.0
 git push origin main --tags
 ```
@@ -317,6 +347,13 @@ Safe mode on Windows:
 ```powershell
 $env:REFRACT_DISABLE = '1'; & "$env:LOCALAPPDATA\fluxer_desktop\current\Fluxer.exe"
 ```
+
+## Community
+
+Join the Refract community on Fluxer: **https://fluxer.gg/wAbekZU1**
+
+Installation help, plugin showcase and requests, development, and chat in English, French, Spanish, German and Portuguese.
+Bugs and feature requests are also welcome as [GitHub issues](../../issues).
 
 ## License and credits
 
