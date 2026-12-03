@@ -10,7 +10,7 @@ export function expandPattern(pattern: RegExp | string): RegExp {
 	return new RegExp(pattern.source.replaceAll(String.raw`\i`, IDENTIFIER), pattern.flags);
 }
 
-export function selfReference(pluginId: string): string {
+function selfReference(pluginId: string): string {
 	return `globalThis.Refract.plugins.self(${JSON.stringify(pluginId)})`;
 }
 

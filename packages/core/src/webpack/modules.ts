@@ -39,7 +39,7 @@ function loadedExports(id: string | number): unknown {
 }
 
 /** Runs a module if needed. Only safe once Fluxer has finished booting; prefer the lookups. */
-export function requireModule(id: string | number): unknown {
+function requireModule(id: string | number): unknown {
 	const require = getRequire();
 	if (!require || !(String(id) in require.m)) return undefined;
 	try {
@@ -54,7 +54,7 @@ export function byPath<T = unknown>(path: string): T | undefined {
 	return id === undefined ? undefined : (loadedExports(id) as T | undefined);
 }
 
-export function exportOf<T = unknown>(path: string, name: string): T | undefined {
+function exportOf<T = unknown>(path: string, name: string): T | undefined {
 	const exports = asObject(byPath(path));
 	if (!exports) return undefined;
 	const key = moduleIndex()?.exportKey(path, name) ?? name;

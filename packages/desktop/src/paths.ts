@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 export type Channel = 'stable' | 'canary';
 
-export function candidateResourceDirs(channel: Channel, platform = process.platform, env = process.env): string[] {
+function candidateResourceDirs(channel: Channel, platform = process.platform, env = process.env): string[] {
 	const home = homedir();
 	if (platform === 'win32') {
 		const local = env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
