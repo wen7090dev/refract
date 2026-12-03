@@ -1,117 +1,329 @@
 # Refract
 
 An open-source client mod for [Fluxer](https://fluxer.com), in the spirit of BetterDiscord and Vencord.
-Refract adds plugins to the Fluxer desktop app and to the web app (browser extension).
+Refract adds plugins to the Fluxer desktop app and to the web app (through a browser extension).
 
 > Refract is not affiliated with or endorsed by Fluxer Platform AB.
-> Fluxer [allows modified clients](https://fluxer.com/help/mod-fluxer); the [community guidelines](https://fluxer.com/guidelines) still apply whatever client you use.
+> Fluxer [allows modified clients](https://fluxer.com/help/mod-fluxer); its [community guidelines](https://fluxer.com/guidelines) still apply whatever client you use.
 > A plugin runs inside the app and can act as you: only install plugins you trust.
 
 Themes are not part of Refract: Fluxer already has themes and Quick CSS built in.
 
+- [Features](#features)
+- [Plugins](#plugins)
+- [Install](#install)
+- [Using Refract](#using-refract)
+- [Writing a plugin](#writing-a-plugin)
+- [Plugin API](#plugin-api)
+- [How it works](#how-it-works)
+- [Development](#development)
+- [Security](#security)
+- [Troubleshooting](#troubleshooting)
+- [License and credits](#license-and-credits)
+
+## Features
+
+- **Plugins as plain files.** Every plugin, including the ones Refract ships, is a single `.js` file in the plugins folder. You can read it, change it or delete it.
+- **Settings inside Fluxer.** A **Refract** tab in Fluxer's user settings turns plugins on and off and shows their options.
+- **Desktop and web.** The same plugins run in the Fluxer desktop app (Windows installer) and on web.fluxer.app (Chrome, Edge, Firefox 128+).
+- **Survives Fluxer updates.** On Windows, Refract puts itself back after Fluxer updates itself.
+- **Easy to undo.** Uninstalling restores Fluxer's files exactly as they were. A safe mode starts Fluxer without Refract.
+- **No `eval`, no CSP removal.** Fluxer's security policy stays in place.
+- **No runtime dependencies.** Everything that runs inside Fluxer is Refract's own code.
+
 ## Plugins
 
-| Plugin | What it does |
-| --- | --- |
-| **NoReplyPing** | Replies no longer mention the author by default. Shift+Reply still does (optional). |
-| **SilentTyping** | Other people no longer see "… is typing" while you write. |
-| **MemberCount** | Shows how many members are online, and in total, next to the community name. |
+| Plugin | File | What it does |
+| --- | --- | --- |
+| **NoReplyPing** | `no-reply-ping.js` | Replies no longer mention the author by default. Shift+Reply still does (can be turned off). |
+| **SilentTyping** | `silent-typing.js` | Other people no longer see "… is typing" while you write. You still see it for yourself. |
+| **MemberCount** | `member-count.js` | Shows how many members are online, and in total, under the community name. |
 
-Turn them on in **User settings → Refract → Plugins** (or press **Ctrl+Alt+Shift+R**).
+Their sources are in [`plugins/`](plugins). Each one is built into its own file in `dist/plugins/` and attached to every [release](../../releases).
 
 ## Install
 
 ### Desktop (Windows)
 
-1. Download `Refract-Installer.exe` from the [releases](../../releases).
+1. Download `Refract-Installer.exe` from the [latest release](../../releases/latest).
 2. Run it and pick **Install or repair**. It closes Fluxer if needed and can start it again.
+3. Download the plugins you want (the `.js` files of the same release) and put them in the plugins folder:
+   **User settings → Refract → Open plugins folder**, or `%APPDATA%\Refract\plugins`.
+4. Restart Fluxer, then turn the plugins on in **User settings → Refract**.
 
-Windows SmartScreen may warn about an unknown publisher: the installer is not code-signed yet.
-You can also run it from a terminal: `Refract-Installer.exe install | repair | uninstall | status [--canary]`.
+The installer only installs Refract itself: plugins are always separate files that you choose.
 
-**Fluxer updates**: an update replaces Fluxer's files and removes Refract. When you quit Fluxer, Refract starts a small
-hidden script that waits for the update and puts Refract back once Fluxer is closed. If something goes wrong,
-run the installer again and pick **Install or repair**.
+Windows SmartScreen may warn about an unknown publisher, because the installer is not code-signed.
+Click **More info → Run anyway**, or build the installer yourself (see [Development](#development)).
 
-**Safe mode**: start Fluxer with the environment variable `REFRACT_DISABLE=1` to run it without Refract.
-Startup logs are in `%APPDATA%\Refract\refract.log`, settings in `%APPDATA%\Refract\settings.json`.
+The installer also works from a terminal:
+
+```powershell
+Refract-Installer.exe install     # or: repair, uninstall, status
+Refract-Installer.exe install --canary
+```
 
 ### Browser (web.fluxer.app)
 
-Download `Refract-extension.zip` from the releases and unzip it, or build it yourself (below).
+1. Download `Refract-extension.zip` from the [latest release](../../releases/latest) and unzip it.
+2. Load it:
+   - **Chrome / Edge**: open `chrome://extensions`, turn on developer mode, click **Load unpacked** and pick the unzipped folder.
+   - **Firefox 128+**: open `about:debugging`, **This Firefox**, **Load Temporary Add-on**, and pick `manifest.json`.
+3. Open [web.fluxer.app](https://web.fluxer.app). The extension comes with the plugins listed above; they are in its `plugins/` folder and start turned off.
 
-- Chrome / Edge: open `chrome://extensions`, enable developer mode, "Load unpacked", pick the folder.
-- Firefox 128+: open `about:debugging`, "This Firefox", "Load Temporary Add-on", pick `manifest.json`.
+### macOS and Linux
 
-## How it works
+The desktop installer is Windows only for now. From the sources, `pnpm desktop install` also finds Fluxer in
+`/Applications` on macOS and in `/opt` or `/usr/lib` on Linux, but automatic repair after updates is Windows only.
 
-- **No `eval`, no CSP removal.** Fluxer's bundles are fetched, patched as text and loaded back as `blob:` scripts, which both Fluxer CSPs already allow.
-- **Stable module lookup.** The desktop app ships `module-map.json` (source path → module id and export names), so plugins can target `fluxer_app/src/...` paths instead of minified names. The web app does not always serve it; plugins then fall back to searching by properties.
-- **Never runs Fluxer's modules out of order.** Lookups only return modules Fluxer already loaded.
-- **Desktop install that is easy to undo.** Fluxer's `app.asar` is renamed to `_app.asar` (contents untouched) and a tiny `app.asar` that loads Refract takes its place. Uninstalling puts the original names back.
+## Using Refract
+
+- **Settings**: **User settings → Refract**, or press **Ctrl+Alt+Shift+R** anywhere in Fluxer.
+- **Plugins that rewrite Fluxer's code** (NoReplyPing, SilentTyping) need a reload after being turned on or off. The settings tab says when.
+- **Plugins folder**: `%APPDATA%\Refract\plugins` (Windows), `~/Library/Application Support/Refract/plugins` (macOS), `~/.config/refract/plugins` (Linux).
+  Files are loaded in alphabetical order when Fluxer starts.
+- **Removing a plugin**: delete its file. Refract never puts back a plugin you deleted.
+- **Settings file**: `settings.json` in the same folder as `plugins`. On the web, settings are stored in the browser.
+- **Fluxer updates** replace Fluxer's files and remove Refract. When you quit Fluxer, a small hidden script waits for the
+  update to finish and puts Refract back once Fluxer is closed. Without an update it stops after about a minute.
+  If something goes wrong, run the installer again and pick **Install or repair**.
 
 ## Writing a plugin
 
-### As a single file (desktop)
+A plugin is one JavaScript file that registers itself with the global `Refract` object.
+Save this as `hello-world.js` in the plugins folder and restart Fluxer:
 
-Click **Open plugins folder** in the Refract settings tab, drop a `.js` file in it and reload Fluxer.
-See [examples/plugins/hello-world.js](examples/plugins/hello-world.js).
+```js
+Refract.plugins.register(
+  Refract.definePlugin({
+    id: 'hello-world',
+    name: 'HelloWorld',
+    description: 'Logs the page you are on in the dev tools console (Ctrl+Shift+I).',
+    authors: ['you'],
+    version: '1.0.0',
+    settings: {
+      greeting: { type: 'string', label: 'Greeting', default: 'Hello from Refract', maxLength: 80 },
+    },
 
-### Built in
+    start({ logger, settings, onStop }) {
+      let last = '';
+      const timer = setInterval(() => {
+        if (location.pathname === last) return;
+        last = location.pathname;
+        logger.info(`${settings.get('greeting')}, you are on ${last}`);
+      }, 1000);
+      onStop(() => clearInterval(timer));
+    },
+  }),
+);
+```
 
-Built-in plugins live in `packages/core/src/plugins/builtin/`. A plugin can rewrite Fluxer's code (patches), hook objects at runtime and read Fluxer's stores:
+The same file is in [`examples/plugins/hello-world.js`](examples/plugins/hello-world.js).
+
+### Patching Fluxer's code
+
+A plugin can rewrite parts of Fluxer before they run. This is how NoReplyPing works:
+
+```js
+Refract.plugins.register(
+  Refract.definePlugin({
+    id: 'my-plugin',
+    name: 'MyPlugin',
+    description: 'Logs every click on Reply.',
+    authors: ['you'],
+    version: '1.0.0',
+    patches: [
+      {
+        find: 'handleReply:',
+        module: 'fluxer_app/src/features/channel/components/MessageActionUtils.tsx',
+        replacement: { match: /handleReply:(\i)=>\{/, replace: '$&$self.onReply($1);' },
+      },
+    ],
+    onReply(event) {
+      console.log('reply clicked', event);
+    },
+  }),
+);
+```
+
+- `find` (a string or a regular expression) picks the module to change. It should match only one module.
+- `match` / `replace` rewrite it. `\i` matches any JavaScript identifier, `$self` is your plugin object, `$&`, `$1`… work as in `String.replace`.
+- `replacement` can be a list. Either all of its replacements apply, or none does.
+- `module` is the module's source path. It is optional at runtime, but `pnpm verify-patches` uses it to check the patch against the real Fluxer.
+- Patches are applied while Fluxer loads, so turning such a plugin on or off needs a reload.
+
+### Plugins in this repository
+
+The plugins shipped with Refract are written in TypeScript in [`plugins/`](plugins), one file per plugin, named after its id:
 
 ```ts
-import { definePlugin } from '../types.ts';
+import { definePlugin } from '../packages/core/src/plugins/types.ts';
 
 export default definePlugin({
   id: 'my-plugin',
-  name: 'MyPlugin',
-  description: 'What it does.',
-  authors: ['you'],
-  version: '1.0.0',
-  settings: {
-    loud: { type: 'boolean', label: 'Log loudly', default: false },
-  },
-  patches: [
-    {
-      find: 'handleReply:',
-      module: 'fluxer_app/src/features/channel/components/MessageActionUtils.tsx',
-      replacement: { match: /handleReply:(\i)=>\{/, replace: '$&$self.onReply($1);' },
-    },
-  ],
-  onReply(event: unknown) {
-    console.log('reply clicked', event);
-  },
-  async start({ modules, settings, logger }) {
-    const presence = await modules.waitFor(() => modules.storeOf('fluxer_app/src/features/presence/state/Presence.ts'));
-    logger.info('presence store', presence, settings.get('loud'));
-  },
+  // ...
 });
 ```
 
-- `find` locates the module, `match`/`replace` rewrite it. `\i` matches any identifier, `$self` refers to your plugin object.
-- When a patch has several replacements, either all of them apply or none does.
-- `module` is optional at runtime but lets `pnpm verify-patches` check the patch against the real bundles.
-- Patches apply at load time: enabling or disabling a plugin with patches needs a reload.
+`pnpm build` turns each one into `dist/plugins/<id>.js`, a readable file that registers itself.
+To add one, create `plugins/<id>.ts`; the build, the extension and `verify-patches` pick it up automatically.
+
+## Plugin API
+
+### Plugin definition
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Lowercase letters, digits and dashes, starting with a letter (2 to 41 characters). Must be unique. |
+| `name`, `description`, `version` | `string` | Shown in the settings tab. |
+| `authors` | `string[]` | Shown in the settings tab. |
+| `settings` | `object` | Options shown in the settings tab, see below. |
+| `patches` | `array` | Code rewrites, see [Patching Fluxer's code](#patching-fluxers-code). |
+| `enabledByDefault` | `boolean` | Turned on until the user decides otherwise. Default `false`. |
+| `start(context)` | function, may be `async` | Called when the plugin is turned on, and at startup when it is on. |
+| `stop(context)` | function | Called when the plugin is turned off. |
+
+Any other field (such as `onReply` above) is kept on the plugin object and reachable from patches as `$self`.
+
+### Settings
+
+```js
+settings: {
+  enabled: { type: 'boolean', label: 'Enabled', default: true },
+  name: { type: 'string', label: 'Name', default: '', maxLength: 40 },
+  size: { type: 'number', label: 'Size', default: 12, min: 8, max: 32 },
+  mode: { type: 'select', label: 'Mode', default: 'a', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] },
+}
+```
+
+Every setting also accepts a `description`. Values are read with `settings.get(key)` and written with `settings.set(key, value)`.
+
+### Context passed to `start` and `stop`
+
+| Member | Description |
+| --- | --- |
+| `id` | The plugin id. |
+| `logger.info / warn / error` | Console output prefixed with `[Refract:<id>]`. |
+| `settings.get(key)`, `settings.set(key, value)`, `settings.all()` | The plugin's settings. |
+| `patcher.before(object, method, (self, args) => newArgs?)` | Runs before a method, can change its arguments. |
+| `patcher.after(object, method, (self, args, result) => newResult?)` | Runs after a method, can change its result. |
+| `patcher.instead(object, method, (self, args, original) => result)` | Replaces a method. |
+| `modules` | Lookups in Fluxer's loaded modules, see below. |
+| `onStop(cleanup)` | Registers a function to run when the plugin stops. |
+
+Everything registered through `patcher` and `onStop` is undone automatically when the plugin stops.
+
+### Module lookups (`context.modules` and `Refract.modules`)
+
+| Function | Description |
+| --- | --- |
+| `ready()` | Resolves once the module map is loaded (or known to be missing). |
+| `byPath(path)` | Exports of a module by its source path, e.g. `fluxer_app/src/features/guild/state/GuildCount.ts`. |
+| `storeOf(path)` | The default export of a module, usually a store. |
+| `findByProps(...names)` | First loaded export that has all these properties. |
+| `findByCode(...snippets)` | Exports of the first loaded module whose source contains all these snippets. |
+| `waitFor(find, timeoutMs?)` | Calls `find` as modules load, until it returns something. Rejects after the timeout (30 s by default). |
+
+Lookups only return modules Fluxer has already loaded: Refract never runs a Fluxer module itself, because running one
+out of order can leave it half-initialised and crash the app. Source paths come from the `module-map.json` that the
+desktop app ships. The web app does not always serve it; use `findByProps` as a fallback, as MemberCount does.
+
+### Global `Refract` object
+
+| Member | Description |
+| --- | --- |
+| `Refract.version` | Refract's version. |
+| `Refract.definePlugin(definition)` | Returns the definition unchanged (gives editors type hints). |
+| `Refract.plugins.register(plugin)` | Adds a plugin. |
+| `Refract.plugins.list()` | State of every plugin (enabled, running, patch reports, last error). |
+| `Refract.plugins.setEnabled(id, enabled)` | Turns a plugin on or off. |
+| `Refract.openSettings()` | Opens the plugin settings. |
+
+## How it works
+
+- **Loading.** On desktop, Fluxer's `app.asar` is renamed to `_app.asar` (its contents are untouched) and a tiny `app.asar` takes its place. It loads Refract's Electron code, then starts the real Fluxer. A preload script injects `renderer.js` (the core) into the page, then each `.js` file of the plugins folder. In the browser, the extension injects the same files at `document_start`.
+- **Patching without `eval`.** Refract captures the bundler's module table, fetches Fluxer's script chunks before they run, rewrites them as text with the plugins' patches, and loads them back as `blob:` scripts, which Fluxer's content security policy already allows.
+- **Stable targets.** Plugins target source paths such as `fluxer_app/src/...` through `module-map.json` instead of minified names, so they survive most Fluxer updates. A daily CI job checks every patch against the live web app.
+
+```text
+packages/core/       runtime injected into the page: module capture, patch engine, plugin manager, settings UI
+packages/desktop/    Electron payload (main, preload), installer and CLI
+packages/extension/  browser extension manifest (MV3)
+plugins/             plugins shipped with Refract, one file each
+examples/plugins/    single-file plugin example
+scripts/             build, installer, security check, patch verification, smoke test
+```
 
 ## Development
 
-Requirements: Node.js 24+, pnpm.
+Requirements: Node.js 24 or later and pnpm. Node runs the TypeScript scripts directly, there is no compile step besides the build.
+
+```powershell
+pnpm install
+pnpm build
+pnpm desktop install    # installs your build into the Fluxer desktop app (quit Fluxer first)
+```
 
 | Command | What it does |
 | --- | --- |
-| `pnpm install` | Install dev dependencies |
-| `pnpm build` / `pnpm build:dev` | Build the renderer, the extension and the desktop payload into `dist/` |
-| `pnpm build:installer` | Build `dist/installer/Refract-Installer.exe` (Node single executable) |
-| `pnpm desktop install \| repair \| uninstall \| status` | Same as the installer, from the sources |
-| `pnpm test` | Unit tests (Vitest) |
-| `pnpm typecheck` | TypeScript, strict |
-| `pnpm verify-patches` | Check every built-in patch against the installed desktop app and the live web app |
-| `pnpm smoke` | Load the installed Fluxer renderer in headless Chrome, with and without Refract, under the desktop CSP |
+| `pnpm build` / `pnpm build:dev` | Builds the core, the plugins, the extension and the desktop payload into `dist/` (`build:dev`: not minified, with source maps). |
+| `pnpm build:installer` | Builds `dist/installer/Refract-Installer.exe` (Node single executable application). Run `pnpm build` first. |
+| `pnpm desktop install \| repair \| uninstall \| status [--canary] [--resources <dir>]` | Same as the installer, from the sources. Also copies the plugins from `dist/desktop/plugins`. |
+| `pnpm test` | Unit tests (Vitest). |
+| `pnpm typecheck` | TypeScript in strict mode. |
+| `pnpm verify-patches [--web] [--desktop]` | Checks every patch against the installed desktop app and the live web app. Run it first after a Fluxer update. |
+| `pnpm smoke` | Loads the installed Fluxer in headless Chrome, with and without Refract, under the desktop security policy, and compares both. |
+| `pnpm security` | Security check, run before every release (see below). |
 
-CI runs the checks on every push and every day against web.fluxer.app, and publishes a release for `v*` tags.
+**Debugging the real app**: start `Fluxer.exe --remote-debugging-port=9339` and open `chrome://inspect`.
+Refract's startup log is `%APPDATA%\Refract\refract.log`.
 
-## License
+**Continuous integration** runs the type check, tests, build, security check and patch verification on every push and
+every day. Pushing a `v*` tag builds the installer, the extension and the plugins on Windows and publishes them as a GitHub release.
 
-[AGPL-3.0-or-later](LICENSE). See [NOTICE](NOTICE) for credits.
+**Releasing**:
+
+```powershell
+pnpm security
+git tag v0.3.0
+git push origin main --tags
+```
+
+## Security
+
+`pnpm security` runs before every release, locally and in CI, and fails when it finds:
+
+- something that looks like a secret (API keys, tokens, private keys, hard-coded passwords) in a tracked file;
+- a file that must not be published (`.env`, keys, Refract's own `settings.json` or log, `node_modules`, `dist`);
+- `eval` or `new Function` in the code that runs inside Fluxer;
+- a dependency with a known vulnerability (`pnpm audit`).
+
+Plugins run with the same rights as Fluxer's own code: they can read your messages and act as you.
+Only install plugins from people you trust, and read a plugin's file before adding it.
+
+To report a vulnerability in Refract, please open a [private security advisory](../../security/advisories/new) instead of a public issue.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| Fluxer does not start after installing | Start it with `REFRACT_DISABLE=1` (safe mode), then run the installer and pick **Uninstall** or **Install or repair**. |
+| The Refract tab is missing | Check `%APPDATA%\Refract\refract.log`. After a Fluxer update, run the installer and pick **Install or repair**. |
+| A plugin does nothing | Open the dev tools (Ctrl+Shift+I) and look for `[Refract:<id>]` messages. The settings tab lists patches that failed (`no-effect` or `error`): Fluxer probably changed, please open an issue. |
+| "Fluxer is using its files" | Quit Fluxer completely (tray icon → Quit) and try again. |
+
+Safe mode on Windows:
+
+```powershell
+$env:REFRACT_DISABLE = '1'; & "$env:LOCALAPPDATA\fluxer_desktop\current\Fluxer.exe"
+```
+
+## License and credits
+
+Refract is licensed under the [GNU AGPL v3.0 or later](LICENSE).
+
+The patching approach (capturing the bundler's module table, then rewriting module sources with find-and-replace patches)
+follows [Fluke](https://github.com/TheKodeToad/Fluke) by TheKodeToad, which itself credits Vencord. The NoReplyPing and
+MemberCount ideas come from Fluke. See [NOTICE](NOTICE).
+
+"Fluxer" is a trademark of Fluxer Platform AB, used here only to say what Refract is for.
