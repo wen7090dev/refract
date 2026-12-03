@@ -5,6 +5,7 @@ import { bundledPluginNames, bundledPluginPath } from './plugins.ts';
 
 interface ExtensionManifest {
 	content_scripts: Array<{ js: string[]; world?: string }>;
+	icons: Record<string, string>;
 	[key: string]: unknown;
 }
 
@@ -92,6 +93,10 @@ await build({
 	define: defines,
 });
 cpSync(join(dist, 'plugins'), join(extensionDir, 'plugins'), { recursive: true });
+mkdirSync(join(extensionDir, 'icons'), { recursive: true });
+for (const file of new Set(Object.values(manifest.icons))) {
+	copyFileSync(join(root, 'assets', file), join(extensionDir, file));
+}
 copyFileSync(join(root, 'LICENSE'), join(extensionDir, 'LICENSE'));
 
 console.log(`\nRefract ${version} built into ${dist}`);
