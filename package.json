@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "verify-patches": "node scripts/verify-patches.ts",
     "smoke": "node scripts/smoke.ts",
+    "security": "node scripts/security.ts",
     "build:installer": "node scripts/build-installer.ts",
     "desktop": "node packages/desktop/src/cli.ts"
   },
@@ -26,6 +27,6 @@
     "esbuild": "0.25.9",
     "postject": "1.0.0-alpha.6",
     "typescript": "5.9.2",
-    "vitest": "3.2.4"
+    "vitest": "5.1.2"
   }
 }
