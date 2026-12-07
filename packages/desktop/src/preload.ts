@@ -1,14 +1,16 @@
-import { contextBridge, shell, webFrame } from 'electron';
+import { contextBridge, ipcRenderer, shell, webFrame } from 'electron';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { log } from './log.ts';
 import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
-import { fetchReleases, installRelease } from './updater.ts';
+import { DOWNLOAD_CHANNEL, type Download, fetchReleases, installRelease } from './updater.ts';
 
 declare const __REFRACT_VERSION__: string;
 declare const __REFRACT_REPO__: string;
 
-const SKIPPED_PROTOCOLS = new Set(['file:', 'about:', 'data:', 'devtools:', 'chrome:', 'chrome-extension:']);
+const downloadInMain: Download = async (url) => Buffer.from((await ipcRenderer.invoke(DOWNLOAD_CHANNEL, url)) as Uint8Array);
+
+const SKIPPED_PROTOCOLS =new Set(['file:', 'about:', 'data:', 'devtools:', 'chrome:', 'chrome-extension:']);
 
 function isFluxerFrame(): boolean {
 	if (!process.isMainFrame || SKIPPED_PROTOCOLS.has(location.protocol)) return false;
@@ -53,7 +55,7 @@ function exposeSettingsStore(): void {
 				const release = (await fetchReleases(__REFRACT_REPO__)).find((candidate) => candidate.version === version);
 				if (!release) throw new Error(`Release ${version} not found`);
 				const target = { repo: __REFRACT_REPO__, currentVersion: __REFRACT_VERSION__, desktopDir: __dirname, pluginsDir };
-				const installed = await installRelease(release, target);
+				const installed = await installRelease(release, target, downloadInMain);
 				log('preload', `updated to ${version}: ${installed.join(', ')}`);
 				return installed;
 			},

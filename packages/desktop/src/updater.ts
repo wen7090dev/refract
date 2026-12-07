@@ -10,6 +10,9 @@ export const CORE_ASSETS: Readonly<Record<string, string>> = {
 	'refract-renderer.js': 'renderer.js',
 };
 export const CHECKSUMS_ASSET = 'SHA256SUMS';
+export const DOWNLOAD_CHANNEL = 'refract:download-release-file';
+
+export const releaseDownloadPrefix = (repo: string): string => `https://github.com/${repo}/releases/download/`;
 const PLUGIN_BANNER = /^\/\*! Refract plugin "[a-z][a-z0-9-]{1,40}"/;
 
 export type Download = (url: string) => Promise<Buffer>;
@@ -65,7 +68,7 @@ export async function installRelease(release: ReleaseInfo, target: UpdateTarget,
 	if (!isVersion(release.version) || compareVersions(release.version, target.currentVersion) <= 0) {
 		throw new Error(`${release.version} is not newer than ${target.currentVersion}`);
 	}
-	const allowedPrefix = `https://github.com/${target.repo}/releases/download/`;
+	const allowedPrefix = releaseDownloadPrefix(target.repo);
 	const assetUrl = (name: string): string => {
 		const asset = release.assets.find((candidate) => candidate.name === name);
 		if (!asset) throw new Error(`The release has no ${name}`);

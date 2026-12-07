@@ -32,9 +32,19 @@ declare module 'electron' {
 		exposeInMainWorld(key: string, api: Record<string, unknown>): void;
 	}
 
+	interface IpcMain {
+		handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void;
+	}
+
+	interface IpcRenderer {
+		invoke(channel: string, ...args: unknown[]): Promise<unknown>;
+	}
+
 	export const app: App;
 	export const webFrame: WebFrame;
 	export const contextBridge: ContextBridge;
+	export const ipcMain: IpcMain;
+	export const ipcRenderer: IpcRenderer;
 }
 
 declare namespace NodeJS {
