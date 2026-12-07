@@ -1,6 +1,7 @@
 import type { Updater } from '../updates/updater.ts';
 import type { UpdateChannel } from '../updates/version.ts';
 import { element, ensureStyle } from './dom.ts';
+import { openReleaseNotes } from './releaseNotes.ts';
 
 function statusText(updater: Updater): string {
 	const { state } = updater;
@@ -18,7 +19,7 @@ function statusText(updater: Updater): string {
 		case 'installed':
 			return `Refract ${state.available?.version} is installed. Reload Fluxer to start using it.`;
 		case 'error':
-			return `Update check failed: ${state.error}`;
+			return `Update ${state.failedStep === 'install' ? 'install' : 'check'} failed: ${state.error}`;
 	}
 }
 
@@ -44,7 +45,11 @@ export function mountUpdates(container: HTMLElement, updater: Updater): () => vo
 	installButton.addEventListener('click', () => void updater.install());
 	const reloadButton = element('button', { type: 'button', className: 'refract-reload' }, 'Reload Fluxer');
 	reloadButton.addEventListener('click', () => location.reload());
-	const notes = element('a', { target: '_blank', rel: 'noreferrer noopener' }, 'Release notes');
+	const notes = element('button', { type: 'button', className: 'refract-secondary' }, "What's new");
+	notes.addEventListener('click', () => {
+		const release = updater.state.available;
+		if (release) openReleaseNotes(release, updater);
+	});
 
 	const section = element(
 		'section',
@@ -73,10 +78,7 @@ export function mountUpdates(container: HTMLElement, updater: Updater): () => vo
 		reloadButton.hidden = state.status !== 'installed';
 		const release = state.available;
 		notes.hidden = !release;
-		if (release) {
-			notes.href = release.url || updater.downloadUrl;
-			notes.textContent = updater.canInstall ? 'Release notes' : 'Download';
-		}
+
 	};
 	const unsubscribe = updater.subscribe(render);
 	render();
@@ -84,36 +86,4 @@ export function mountUpdates(container: HTMLElement, updater: Updater): () => vo
 		unsubscribe();
 		section.remove();
 	};
-}
-
-// One small notice per new version, until the user dismisses it.
-export function watchForUpdates(updater: Updater, openSettings: () => void): void {
-	let toast: HTMLElement | null = null;
-	updater.subscribe(() => {
-		const release = updater.state.available;
-		if (updater.state.status !== 'available' || !release || updater.prefs.dismissed === release.version || toast) return;
-		ensureStyle();
-		const open = element('button', { type: 'button', className: 'refract-reload' }, updater.canInstall ? 'Update' : 'Details');
-		const later = element('button', { type: 'button', className: 'refract-secondary' }, 'Later');
-		toast = element(
-			'div',
-			{ className: 'refract-toast' },
-			element('p', {}, `Refract ${release.version}${release.prerelease ? ' (beta)' : ''} is available.`),
-			element('div', { className: 'refract-updates-row' }, open, later),
-		);
-		toast.setAttribute('role', 'status');
-		const close = (): void => {
-			toast?.remove();
-			toast = null;
-		};
-		open.addEventListener('click', () => {
-			close();
-			openSettings();
-		});
-		later.addEventListener('click', () => {
-			updater.setPrefs({ dismissed: release.version });
-			close();
-		});
-		document.body.append(toast);
-	});
 }

@@ -13,6 +13,8 @@ export interface UpdateState {
 	status: UpdateStatus;
 	available: ReleaseInfo | null;
 	error: string | null;
+	/** Which step the error comes from, so the settings tab does not call a failed install a failed check. */
+	failedStep: 'check' | 'install' | null;
 	lastChecked: number | null;
 }
 
@@ -53,7 +55,7 @@ export class Updater {
 	readonly version: string;
 	readonly downloadUrl: string;
 	private prefsValue: UpdatePrefs;
-	private stateValue: UpdateState = { status: 'idle', available: null, error: null, lastChecked: null };
+	private stateValue: UpdateState = { status: 'idle', available: null, error: null, failedStep: null, lastChecked: null };
 	private readonly listeners = new Set<() => void>();
 	private timer: ReturnType<typeof setInterval> | null = null;
 
@@ -111,17 +113,17 @@ export class Updater {
 	async check(): Promise<void> {
 		if (this.stateValue.status === 'checking' || this.stateValue.status === 'installing') return;
 		if (!this.supported) {
-			this.update({ status: 'error', error: 'Update checks are not available here.' });
+			this.update({ status: 'error', error: 'Update checks are not available here.', failedStep: 'check' });
 			return;
 		}
-		this.update({ status: 'checking', error: null });
+		this.update({ status: 'checking', error: null, failedStep: null });
 		try {
 			const native = nativeUpdates();
 			const releases = native ? await native.releases() : await bridgeReleases();
 			const available = pickUpdate(releases, this.version, this.prefsValue.channel);
 			this.update({ status: available ? 'available' : 'up-to-date', available, lastChecked: Date.now() });
 		} catch (error) {
-			this.update({ status: 'error', error: error instanceof Error ? error.message : String(error) });
+			this.update({ status: 'error', error: error instanceof Error ? error.message : String(error), failedStep: 'check' });
 		}
 	}
 
@@ -129,12 +131,12 @@ export class Updater {
 		const native = nativeUpdates();
 		const target = this.stateValue.available;
 		if (!native || !target || this.stateValue.status === 'installing') return;
-		this.update({ status: 'installing', error: null });
+		this.update({ status: 'installing', error: null, failedStep: null });
 		try {
 			await native.install(target.version);
 			this.update({ status: 'installed' });
 		} catch (error) {
-			this.update({ status: 'error', error: error instanceof Error ? error.message : String(error) });
+			this.update({ status: 'error', error: error instanceof Error ? error.message : String(error), failedStep: 'install' });
 		}
 	}
 

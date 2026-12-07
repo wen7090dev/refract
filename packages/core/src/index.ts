@@ -4,7 +4,7 @@ import { PluginManager } from './plugins/manager.ts';
 import { createSettingsTab } from './plugins/settingsTab.ts';
 import { definePlugin, type Plugin } from './plugins/types.ts';
 import { openSettingsPanel } from './ui/settingsPanel.ts';
-import { watchForUpdates } from './ui/updatesSection.ts';
+import { watchForUpdates } from './ui/updateBanner.ts';
 import { Updater } from './updates/updater.ts';
 import { modules } from './webpack/modules.ts';
 import { captureWebpackRequire, whenRequireReady } from './webpack/registry.ts';
@@ -81,7 +81,7 @@ function boot(): void {
 	);
 
 	void Promise.all([whenRequireReady(), modules.ready()]).then(() => manager.startAll());
-	watchForUpdates(updater, openSettings);
+	watchForUpdates(updater);
 	updater.start();
 	console.info(`[Refract] v${__REFRACT_VERSION__} loaded. Ctrl+Alt+Shift+R opens the plugin settings.`);
 }
