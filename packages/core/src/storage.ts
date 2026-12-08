@@ -5,6 +5,7 @@ const PREFIX = 'refract:v1:';
 interface Backend {
 	get(key: string): string | null;
 	set(key: string, value: string): void;
+	keys(): string[];
 }
 
 export interface NativeUpdates {
@@ -17,6 +18,8 @@ interface RefractNative {
 	readSettings(): string | null;
 	writeSettings(json: string): boolean;
 	openPluginsFolder?(): void;
+	/** Writes a backup into Refract's backups folder and shows it. Returns its path. */
+	saveBackup?(json: string): string;
 	updates?: NativeUpdates;
 }
 
@@ -41,6 +44,7 @@ function nativeBackend(native: RefractNative): Backend {
 			values = { ...values, [key]: value };
 			if (!native.writeSettings(JSON.stringify(values))) throw new Error('the desktop app refused to save settings');
 		},
+		keys: () => Object.keys(values),
 	};
 }
 
@@ -50,7 +54,11 @@ function localStorageBackend(): Backend | null {
 	try {
 		const storage = globalThis.localStorage;
 		if (!storage) return null;
-		return { get: (key) => storage.getItem(key), set: (key, value) => storage.setItem(key, value) };
+		return {
+			get: (key) => storage.getItem(key),
+			set: (key, value) => storage.setItem(key, value),
+			keys: () => Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => key !== null),
+		};
 	} catch {
 		return null;
 	}
@@ -79,6 +87,43 @@ export function writeJson(key: string, value: unknown): void {
 	} catch (error) {
 		console.error('[Refract] could not save', key, error);
 	}
+}
+
+// Bookkeeping that would be wrong on another machine or after a restore.
+const NOT_EXPORTED = new Set(['boot']);
+const BACKUP_FORMAT = 'refract-settings';
+
+/** Every Refract setting (plugin choices, plugin options, updates) as a JSON backup. */
+export function exportSettings(): string {
+	const values: Record<string, unknown> = {};
+	for (const key of backend?.keys() ?? []) {
+		if (!key.startsWith(PREFIX)) continue;
+		const name = key.slice(PREFIX.length);
+		if (NOT_EXPORTED.has(name)) continue;
+		try {
+			values[name] = JSON.parse(backend?.get(key) ?? 'null');
+		} catch {
+			// A value that is not JSON was not written by Refract: leave it out.
+		}
+	}
+	return JSON.stringify({ format: BACKUP_FORMAT, version: 1, exportedAt: new Date().toISOString(), values }, null, 2);
+}
+
+/** Restores a backup made by exportSettings. Returns how many settings were written. Needs a reload to apply. */
+export function importSettings(json: string): number {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(json);
+	} catch {
+		throw new Error('This file is not a Refract settings backup.');
+	}
+	if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT || parsed.version !== 1 || !isRecord(parsed.values)) {
+		throw new Error('This file is not a Refract settings backup.');
+	}
+	if (!backend) throw new Error('No storage is available here.');
+	const entries = Object.entries(parsed.values).filter(([name]) => /^[\w:.-]{1,100}$/.test(name) && !NOT_EXPORTED.has(name));
+	for (const [name, value] of entries) backend.set(PREFIX + name, JSON.stringify(value));
+	return entries.length;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

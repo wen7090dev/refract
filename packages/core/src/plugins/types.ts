@@ -18,6 +18,8 @@ export interface PluginSettings<S extends SettingsSchema> {
 	get<K extends keyof S & string>(key: K): SettingsValues<S>[K];
 	set<K extends keyof S & string>(key: K, value: SettingsValues<S>[K]): void;
 	all(): SettingsValues<S>;
+	/** Called after a setting changes, from the settings page or from set(). Returns an unsubscribe function. */
+	onChange(listener: (key: keyof S & string) => void): () => void;
 }
 
 export interface PluginLogger {

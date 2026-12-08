@@ -1,5 +1,6 @@
 import type { PluginManager, PluginState } from '../plugins/manager.ts';
 import type { SettingDefinition } from '../plugins/types.ts';
+import { exportSettings, importSettings } from '../storage.ts';
 import type { Updater } from '../updates/updater.ts';
 import { element, ensureStyle } from './dom.ts';
 import { mountUpdates } from './updatesSection.ts';
@@ -90,7 +91,15 @@ function pluginCard(manager: PluginManager, state: PluginState): HTMLElement {
 	if (state.needsReload) card.append(element('p', { className: 'refract-notice' }, 'Reload Fluxer to apply this change.'));
 	if (state.error) card.append(element('p', { className: 'refract-error' }, `Failed to start: ${state.error}`));
 	const failed = state.reports.filter((report) => report.status !== 'applied');
-	if (state.enabled && failed.length > 0) {
+	if (state.broken) {
+		card.append(
+			element(
+				'p',
+				{ className: 'refract-error' },
+				`Turned off for safety: ${failed.length} of its code changes no longer match this version of Fluxer. Check for an update of Refract or of this plugin.`,
+			),
+		);
+	} else if (state.enabled && failed.length > 0) {
 		card.append(element('p', { className: 'refract-error' }, `${failed.length} patch(es) did not apply. Fluxer probably changed; check for an update.`));
 	}
 
@@ -117,7 +126,58 @@ export function mountPluginList(container: HTMLElement, manager: PluginManager, 
 		openFolder.addEventListener('click', () => native.openPluginsFolder?.());
 		actions.append(openFolder);
 	}
-	container.append(list, actions);
+
+	let restored = false;
+	const backupStatus = element('p', { className: 'refract-muted', role: 'status' });
+	const exportButton = element('button', { type: 'button', className: 'refract-secondary' }, 'Export settings');
+	exportButton.title = 'Save which plugins are on and their options to a file.';
+	exportButton.addEventListener('click', () => {
+		const backup = exportSettings();
+		if (native?.saveBackup) {
+			try {
+				backupStatus.textContent = `Settings saved to ${native.saveBackup(backup)}`;
+			} catch (error) {
+				backupStatus.textContent = `Could not save the settings: ${error instanceof Error ? error.message : String(error)}`;
+			}
+			return;
+		}
+		const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
+		const link = element('a', { href: url, download: `refract-settings-${new Date().toISOString().slice(0, 10)}.json` });
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(url), 10_000);
+		backupStatus.textContent = 'Settings exported.';
+	});
+	const fileInput = element('input', { type: 'file', accept: '.json,application/json', hidden: true });
+	const importButton = element('button', { type: 'button', className: 'refract-secondary' }, 'Import settings');
+	importButton.title = 'Restore settings from a file made with Export settings.';
+	importButton.addEventListener('click', () => fileInput.click());
+	fileInput.addEventListener('change', () => {
+		const file = fileInput.files?.[0];
+		fileInput.value = '';
+		if (!file) return;
+		void file
+			.text()
+			.then((text) => {
+				const count = importSettings(text);
+				backupStatus.textContent = `${count} setting(s) restored. Reload Fluxer to apply them.`;
+				restored = true;
+				reloadButton.hidden = false;
+			})
+			.catch((error: unknown) => {
+				backupStatus.textContent = error instanceof Error ? error.message : String(error);
+			});
+	});
+	actions.append(exportButton, importButton, fileInput);
+
+	const safeNotice = manager.safeMode
+		? element(
+				'p',
+				{ className: 'refract-notice', role: 'status' },
+				'Safe mode: Fluxer did not finish starting several times in a row, so plugins are off for this session. Reload to turn them back on.',
+			)
+		: null;
+	if (safeNotice) container.append(safeNotice);
+	container.append(list, actions, backupStatus);
 
 	const render = (): void => {
 		const visible = manager.list().filter((state) => !state.plugin.required);
@@ -126,7 +186,7 @@ export function mountPluginList(container: HTMLElement, manager: PluginManager, 
 				? visible.map((state) => pluginCard(manager, state))
 				: [element('p', { className: 'refract-empty' }, 'No plugins installed.')]),
 		);
-		reloadButton.hidden = !visible.some((state) => state.needsReload);
+		reloadButton.hidden = !restored && !visible.some((state) => state.needsReload);
 	};
 
 	const unsubscribe = manager.subscribe(render);
@@ -134,8 +194,10 @@ export function mountPluginList(container: HTMLElement, manager: PluginManager, 
 	return () => {
 		unsubscribe();
 		unmountUpdates();
+		safeNotice?.remove();
 		list.remove();
 		actions.remove();
+		backupStatus.remove();
 	};
 }
 

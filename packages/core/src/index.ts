@@ -3,6 +3,8 @@ import { installScriptGate, isAssetChunk } from './patching/scriptGate.ts';
 import { PluginManager } from './plugins/manager.ts';
 import { createSettingsTab } from './plugins/settingsTab.ts';
 import { definePlugin, type Plugin } from './plugins/types.ts';
+import { HEALTHY_AFTER_MS, enterBoot, markHealthy } from './safeMode.ts';
+import { showSafeModeBanner } from './ui/safeModeBanner.ts';
 import { openSettingsPanel } from './ui/settingsPanel.ts';
 import { watchForUpdates } from './ui/updateBanner.ts';
 import { Updater } from './updates/updater.ts';
@@ -21,6 +23,7 @@ interface RefractGlobal {
 		setEnabled: PluginManager['setEnabled'];
 		self: PluginManager['self'];
 	};
+	safeMode: boolean;
 	definePlugin: typeof definePlugin;
 	openSettings(): void;
 	checkForUpdates(): Promise<void>;
@@ -37,7 +40,8 @@ function isShortcut(event: KeyboardEvent): boolean {
 function boot(): void {
 	if (globalThis.Refract) return;
 
-	const manager = new PluginManager();
+	const safeMode = enterBoot();
+	const manager = new PluginManager({ safeMode });
 	const updater = new Updater(__REFRACT_VERSION__, __REFRACT_REPO__);
 	const openSettings = (): void => openSettingsPanel(manager, updater);
 	manager.register(createSettingsTab(manager, updater));
@@ -52,6 +56,7 @@ function boot(): void {
 			self: (id) => manager.self(id),
 		},
 		definePlugin,
+		safeMode,
 		openSettings,
 		checkForUpdates: () => updater.check(),
 	};
@@ -80,7 +85,14 @@ function boot(): void {
 		true,
 	);
 
-	void Promise.all([whenRequireReady(), modules.ready()]).then(() => manager.startAll());
+	void Promise.all([whenRequireReady(), modules.ready()])
+		.then(() => {
+			setTimeout(markHealthy, HEALTHY_AFTER_MS);
+			return manager.startAll();
+		})
+		.then(() => {
+			if (safeMode) showSafeModeBanner(openSettings);
+		});
 	watchForUpdates(updater);
 	updater.start();
 	console.info(`[Refract] v${__REFRACT_VERSION__} loaded. Ctrl+Alt+Shift+R opens the plugin settings.`);

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, shell, webFrame } from 'electron';
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { log } from './log.ts';
 import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
@@ -63,6 +63,17 @@ function exposeSettingsStore(): void {
 		openPluginsFolder: () => {
 			mkdirSync(pluginsDir, { recursive: true });
 			void shell.openPath(pluginsDir);
+		},
+		// The page picks the content, never the path: backups only land in Refract's own folder.
+		saveBackup: (json: unknown) => {
+			if (typeof json !== 'string' || json.length > 5_000_000) throw new Error('Expected a settings backup');
+			const folder = join(__dirname, '..', 'backups');
+			mkdirSync(folder, { recursive: true });
+			const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
+			const path = join(folder, `refract-settings-${stamp}.json`);
+			writeFileSync(path, json);
+			shell.showItemInFolder(path);
+			return path;
 		},
 		readSettings: () => readSettingsFile(settingsPath),
 		writeSettings: (json: unknown) => {

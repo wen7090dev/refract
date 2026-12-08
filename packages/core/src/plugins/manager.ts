@@ -14,6 +14,8 @@ export interface PluginState {
 	needsReload: boolean;
 	reports: PatchReport[];
 	error: string | null;
+	/** A patch no longer matches Fluxer: the plugin stays off until it is updated. */
+	broken: boolean;
 }
 
 function createLogger(id: string): PluginLogger {
@@ -34,16 +36,23 @@ export class PluginManager {
 	private readonly enabledAtBoot = new Set<string>();
 	private readonly listeners = new Set<() => void>();
 	private started = false;
+	/** Safe mode: every plugin that is not part of Refract stays off for this session, whatever was chosen. */
+	readonly safeMode: boolean;
+
+	constructor(options: { safeMode?: boolean } = {}) {
+		this.safeMode = options.safeMode === true;
+	}
 
 	register(plugin: Plugin): void {
 		if (!ID_PATTERN.test(plugin.id)) throw new Error(`Invalid plugin id "${plugin.id}"`);
 		if (this.states.has(plugin.id)) throw new Error(`Plugin "${plugin.id}" is already registered`);
 
 		const choice = this.choices[plugin.id];
-		const enabled = plugin.required === true || (typeof choice === 'boolean' ? choice : plugin.enabledByDefault === true);
+		const chosen = typeof choice === 'boolean' ? choice : plugin.enabledByDefault === true;
+		const enabled = plugin.required === true || (!this.safeMode && chosen);
 		if (enabled && !this.started) this.enabledAtBoot.add(plugin.id);
 
-		this.states.set(plugin.id, { plugin, enabled, running: false, needsReload: false, reports: [], error: null });
+		this.states.set(plugin.id, { plugin, enabled, running: false, needsReload: false, reports: [], error: null, broken: false });
 		if (this.started && enabled) void this.start(plugin.id);
 		this.emit();
 	}
@@ -82,10 +91,16 @@ export class PluginManager {
 
 	recordReports(reports: readonly PatchReport[]): void {
 		for (const report of reports) {
-			this.states.get(report.pluginId)?.reports.push(report);
-			if (report.status !== 'applied') {
-				console.warn(`[Refract:${report.pluginId}] patch ${report.status}: ${report.find}`, report.error ?? '');
-			}
+			const state = this.states.get(report.pluginId);
+			state?.reports.push(report);
+			if (report.status === 'applied' || !state) continue;
+			console.warn(`[Refract:${report.pluginId}] patch ${report.status}: ${report.find}`, report.error ?? '');
+			// A patch marked `all` may legitimately miss some of its matches.
+			const patch = state.plugin.patches?.find((candidate) => String(candidate.find) === report.find);
+			if (patch?.all || state.plugin.required) continue;
+			// Running with only part of its patches is how a plugin breaks Fluxer: keep it off instead.
+			state.broken = true;
+			if (state.running) this.stop(report.pluginId);
 		}
 		this.emit();
 	}
@@ -145,7 +160,7 @@ export class PluginManager {
 
 	private async start(id: string): Promise<void> {
 		const state = this.states.get(id);
-		if (!state || state.running) return;
+		if (!state || state.running || state.broken) return;
 		try {
 			state.running = true;
 			await state.plugin.start?.call(state.plugin, this.context(state.plugin));

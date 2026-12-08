@@ -34,6 +34,7 @@ export function createSettings<S extends SettingsSchema>(
 ): PluginSettings<S> {
 	const storageKey = `settings:${pluginId}`;
 	let values = resolveSettings(schema, readJson(storageKey, isRecord, {}));
+	const listeners = new Set<(key: keyof S & string) => void>();
 
 	return {
 		get: (key) => values[key],
@@ -45,7 +46,18 @@ export function createSettings<S extends SettingsSchema>(
 			values = { ...values, [key]: value };
 			writeJson(storageKey, values);
 			onChange(key);
+			for (const listener of listeners) {
+				try {
+					listener(key);
+				} catch (error) {
+					console.error(`[Refract:${pluginId}] settings listener threw`, error);
+				}
+			}
 		},
 		all: () => ({ ...values }),
+		onChange: (listener) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
 	};
 }

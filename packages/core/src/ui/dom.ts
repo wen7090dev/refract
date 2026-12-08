@@ -48,6 +48,8 @@ const CSS = `
   justify-content: center; flex-shrink: 0; min-height: 2.25rem; padding: 0.25rem 2.5rem 0.25rem 0.5rem;
   background: var(--refract-nagbar-bg); color: var(--text-on-brand-primary, #fff);
   font: 600 0.875rem/1.25 var(--font-sans, system-ui, sans-serif); -webkit-app-region: drag; }
+.refract-nagbar-warning { --refract-nagbar-bg: var(--status-warning, #f0b232); color: #1a1b1e; }
+.refract-nagbar-warning .refract-nagbar-button:not(.refract-nagbar-button-quiet) { background: #1a1b1e; }
 .refract-nagbar-content { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem 0.75rem; }
 .refract-nagbar-message { margin: 0; text-align: center; }
 .refract-nagbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; flex-shrink: 0; }
