@@ -2,6 +2,8 @@ import { Patcher } from '../patcher.ts';
 import type { PatchReport, PluginPatch } from '../patching/types.ts';
 import { isRecord, readJson, writeJson } from '../storage.ts';
 import { modules } from '../webpack/modules.ts';
+import { openDialog } from '../ui/dialog.ts';
+import { createPluginData } from './data.ts';
 import { createSettings } from './settings.ts';
 import type { Plugin, PluginContext, PluginLogger, PluginSettings, ScopedPatcher, SettingsSchema } from './types.ts';
 
@@ -131,6 +133,17 @@ export class PluginManager {
 		this.emit();
 	}
 
+	async runAction(id: string, index: number): Promise<void> {
+		const state = this.states.get(id);
+		const action = state?.plugin.actions?.[index];
+		if (!state?.running || !action) return;
+		try {
+			await action.run(this.context(state.plugin));
+		} catch (error) {
+			console.error(`[Refract:${id}] action "${action.label}" failed`, error);
+		}
+	}
+
 	private context(plugin: Plugin): PluginContext {
 		const existing = this.contexts.get(plugin.id);
 		if (existing) return existing;
@@ -148,6 +161,8 @@ export class PluginManager {
 			settings: createSettings<SettingsSchema>(plugin.id, plugin.settings ?? {}, () => this.emit()),
 			patcher,
 			modules,
+			data: createPluginData(plugin.id),
+			ui: { openDialog },
 			onStop: (cleanup) => {
 				const list = this.cleanups.get(plugin.id) ?? [];
 				list.push(cleanup);

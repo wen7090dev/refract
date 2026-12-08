@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, shell, webFrame } from 'electron';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { log } from './log.ts';
+import { pluginDataStore } from './pluginData.ts';
 import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
 import { DOWNLOAD_CHANNEL, type Download, fetchReleases, installRelease } from './updater.ts';
 
@@ -47,6 +48,7 @@ function run(code: string, label: string): void {
 function exposeSettingsStore(): void {
 	const settingsPath = join(__dirname, '..', 'settings.json');
 	const pluginsDir = join(__dirname, '..', 'plugins');
+	const pluginData = pluginDataStore(join(__dirname, '..', 'data'));
 	contextBridge.exposeInMainWorld('RefractNative', {
 		updates: {
 			releases: () => fetchReleases(__REFRACT_REPO__),
@@ -63,6 +65,21 @@ function exposeSettingsStore(): void {
 		openPluginsFolder: () => {
 			mkdirSync(pluginsDir, { recursive: true });
 			void shell.openPath(pluginsDir);
+		},
+		data: {
+			read: (pluginId: unknown, name: unknown) => pluginData.read(pluginId, name),
+			write: (pluginId: unknown, name: unknown, text: unknown) => pluginData.write(pluginId, name, text),
+			readFile: (pluginId: unknown, name: unknown) => pluginData.readFile(pluginId, name),
+			writeFile: (pluginId: unknown, name: unknown, bytes: unknown) => pluginData.writeFile(pluginId, name, bytes),
+			remove: (pluginId: unknown, name: unknown) => pluginData.remove(pluginId, name),
+			list: (pluginId: unknown) => pluginData.list(pluginId),
+			size: (pluginId: unknown) => pluginData.size(pluginId),
+			clear: (pluginId: unknown) => pluginData.clear(pluginId),
+			open: (pluginId: unknown) => {
+				const folder = pluginData.folder(pluginId);
+				mkdirSync(folder, { recursive: true });
+				void shell.openPath(folder);
+			},
 		},
 		// The page picks the content, never the path: backups only land in Refract's own folder.
 		saveBackup: (json: unknown) => {

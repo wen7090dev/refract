@@ -34,13 +34,60 @@ export interface ScopedPatcher {
 	instead<T extends object, K extends MethodKeys<T>>(target: T, method: K, callback: InsteadHook<T, K>): Unpatch;
 }
 
+/**
+ * What a plugin keeps between restarts. On desktop, files in Refract's data/<plugin id>/ folder; in the
+ * browser, JSON values in the browser's storage (no binary files, no folder).
+ */
+export interface PluginData {
+	/** A JSON value saved with write, or null. */
+	read(name: string): unknown;
+	write(name: string, value: unknown): boolean;
+	remove(name: string): void;
+	/** Deletes everything the plugin saved. */
+	clear(): void;
+	/** Binary files and a folder the user can open: desktop only. */
+	files: PluginFiles | null;
+}
+
+export interface PluginFiles {
+	read(name: string): Uint8Array | null;
+	write(name: string, bytes: Uint8Array): boolean;
+	list(): string[];
+	/** Total size in bytes. */
+	size(): number;
+	openFolder(): void;
+}
+
+export interface DialogOptions {
+	title: string;
+	subtitle?: string;
+	body: Node;
+	/** Buttons under the body, besides Close. */
+	actions?: readonly { label: string; run(close: () => void): void; primary?: boolean }[];
+	/** Called once the dialog is closed, however it was closed. */
+	onClose?(): void;
+}
+
+export interface PluginUi {
+	/** A dialog styled like Refract's settings. Returns a function that closes it. */
+	openDialog(options: DialogOptions): () => void;
+}
+
 export interface PluginContext<S extends SettingsSchema = SettingsSchema> {
 	id: string;
 	logger: PluginLogger;
 	settings: PluginSettings<S>;
 	patcher: ScopedPatcher;
 	modules: ModulesApi;
+	data: PluginData;
+	ui: PluginUi;
 	onStop(cleanup: () => void): void;
+}
+
+/** A button on the plugin's card in the settings, shown while the plugin runs. */
+export interface PluginAction<S extends SettingsSchema = SettingsSchema> {
+	label: string;
+	run(context: PluginContext<S>): void | Promise<void>;
 }
 
 export interface PluginDefinition<S extends SettingsSchema = SettingsSchema> {
@@ -51,6 +98,7 @@ export interface PluginDefinition<S extends SettingsSchema = SettingsSchema> {
 	version: string;
 	settings?: S;
 	patches?: readonly PatchDefinition[];
+	actions?: readonly PluginAction<S>[];
 	enabledByDefault?: boolean;
 	/** Part of Refract itself: always on and not listed in the plugin settings. */
 	required?: boolean;

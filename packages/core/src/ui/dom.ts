@@ -62,7 +62,8 @@ const CSS = `
 .refract-nagbar-button:focus-visible, .refract-nagbar-dismiss:focus-visible { outline: 2px solid currentcolor; outline-offset: 2px; }
 .refract-nagbar-dismiss { position: absolute; top: 50%; right: 0.5rem; transform: translateY(-50%); padding: 0.25rem;
   border: 0; background: transparent; color: inherit; font-size: 0.875rem; line-height: 1; cursor: pointer; -webkit-app-region: no-drag; }
-.refract-notes-backdrop { z-index: 2147483001; }
+.refract-notes-backdrop, .refract-top-backdrop { z-index: 2147483001; }
+.refract-dialog-body { overflow-wrap: anywhere; }
 .refract-notes { overflow-wrap: anywhere; }
 .refract-notes h3 { margin: 16px 0 6px; font-size: 16px; }
 .refract-notes h4 { margin: 12px 0 4px; font-size: 14px; }

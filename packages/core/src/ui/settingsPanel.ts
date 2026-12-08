@@ -103,6 +103,15 @@ function pluginCard(manager: PluginManager, state: PluginState): HTMLElement {
 		card.append(element('p', { className: 'refract-error' }, `${failed.length} patch(es) did not apply. Fluxer probably changed; check for an update.`));
 	}
 
+	if (state.running && plugin.actions?.length) {
+		const buttons = plugin.actions.map((action, index) => {
+			const button = element('button', { type: 'button', className: 'refract-secondary' }, action.label);
+			button.addEventListener('click', () => void manager.runAction(plugin.id, index));
+			return button;
+		});
+		card.append(element('div', { className: 'refract-actions refract-plugin-actions' }, ...buttons));
+	}
+
 	if (state.enabled && plugin.settings) {
 		for (const [key, definition] of Object.entries(plugin.settings)) {
 			card.append(settingControl(manager, state, key, definition));

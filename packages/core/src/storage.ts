@@ -5,6 +5,7 @@ const PREFIX = 'refract:v1:';
 interface Backend {
 	get(key: string): string | null;
 	set(key: string, value: string): void;
+	remove(key: string): void;
 	keys(): string[];
 }
 
@@ -20,7 +21,20 @@ interface RefractNative {
 	openPluginsFolder?(): void;
 	/** Writes a backup into Refract's backups folder and shows it. Returns its path. */
 	saveBackup?(json: string): string;
+	data?: NativePluginData;
 	updates?: NativeUpdates;
+}
+
+export interface NativePluginData {
+	read(pluginId: string, name: string): string | null;
+	write(pluginId: string, name: string, text: string): boolean;
+	readFile(pluginId: string, name: string): Uint8Array | null;
+	writeFile(pluginId: string, name: string, bytes: Uint8Array): boolean;
+	remove(pluginId: string, name: string): void;
+	list(pluginId: string): string[];
+	size(pluginId: string): number;
+	clear(pluginId: string): void;
+	open(pluginId: string): void;
 }
 
 declare global {
@@ -44,6 +58,12 @@ function nativeBackend(native: RefractNative): Backend {
 			values = { ...values, [key]: value };
 			if (!native.writeSettings(JSON.stringify(values))) throw new Error('the desktop app refused to save settings');
 		},
+		remove: (key) => {
+			if (!(key in values)) return;
+			const { [key]: _removed, ...rest } = values;
+			values = rest;
+			native.writeSettings(JSON.stringify(values));
+		},
 		keys: () => Object.keys(values),
 	};
 }
@@ -57,6 +77,7 @@ function localStorageBackend(): Backend | null {
 		return {
 			get: (key) => storage.getItem(key),
 			set: (key, value) => storage.setItem(key, value),
+			remove: (key) => storage.removeItem(key),
 			keys: () => Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => key !== null),
 		};
 	} catch {
@@ -89,8 +110,17 @@ export function writeJson(key: string, value: unknown): void {
 	}
 }
 
-// Bookkeeping that would be wrong on another machine or after a restore.
+/** Raw values under Refract's prefix, for plugin data in the browser. */
+export const rawStorage = {
+	get: (key: string): string | null => backend?.get(PREFIX + key) ?? null,
+	set: (key: string, value: string): void => backend?.set(PREFIX + key, value),
+	remove: (key: string): void => backend?.remove(PREFIX + key),
+	keys: (): string[] => (backend?.keys() ?? []).filter((key) => key.startsWith(PREFIX)).map((key) => key.slice(PREFIX.length)),
+};
+
+// Bookkeeping that would be wrong on another machine or after a restore. Plugin data is not settings.
 const NOT_EXPORTED = new Set(['boot']);
+const isExported = (name: string): boolean => !NOT_EXPORTED.has(name) && !name.startsWith('data:');
 const BACKUP_FORMAT = 'refract-settings';
 
 /** Every Refract setting (plugin choices, plugin options, updates) as a JSON backup. */
@@ -99,7 +129,7 @@ export function exportSettings(): string {
 	for (const key of backend?.keys() ?? []) {
 		if (!key.startsWith(PREFIX)) continue;
 		const name = key.slice(PREFIX.length);
-		if (NOT_EXPORTED.has(name)) continue;
+		if (!isExported(name)) continue;
 		try {
 			values[name] = JSON.parse(backend?.get(key) ?? 'null');
 		} catch {
@@ -121,7 +151,7 @@ export function importSettings(json: string): number {
 		throw new Error('This file is not a Refract settings backup.');
 	}
 	if (!backend) throw new Error('No storage is available here.');
-	const entries = Object.entries(parsed.values).filter(([name]) => /^[\w:.-]{1,100}$/.test(name) && !NOT_EXPORTED.has(name));
+	const entries = Object.entries(parsed.values).filter(([name]) => /^[\w:.-]{1,100}$/.test(name) && isExported(name));
 	for (const [name, value] of entries) backend.set(PREFIX + name, JSON.stringify(value));
 	return entries.length;
 }
