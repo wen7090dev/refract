@@ -225,6 +225,7 @@ copies the result into Refract's folder and reloads Fluxer. Without the debuggin
 | `authors` | `string[]` | Shown in the settings tab. |
 | `settings` | `object` | Options shown in the settings tab, see below. |
 | `patches` | `array` | Code rewrites, see [Patching Fluxer's code](#patching-fluxers-code). |
+| `actions` | `array` | Buttons on the plugin's card in the settings tab while it runs: `{ label, run(context) }`. |
 | `enabledByDefault` | `boolean` | Turned on until the user decides otherwise. Default `false`. |
 | `start(context)` | function, may be `async` | Called when the plugin is turned on, and at startup when it is on. |
 | `stop(context)` | function | Called when the plugin is turned off. |
@@ -256,9 +257,13 @@ Every setting also accepts a `description`. Values are read with `settings.get(k
 | `patcher.after(object, method, (self, args, result) => newResult?)` | Runs after a method, can change its result. |
 | `patcher.instead(object, method, (self, args, original) => result)` | Replaces a method. |
 | `modules` | Lookups in Fluxer's loaded modules, see below. |
+| `data.read(name)`, `data.write(name, value)`, `data.remove(name)`, `data.clear()` | JSON values kept between restarts. On desktop they are files in `%APPDATA%\Refract\data\<id>\`; in the browser, browser storage. |
+| `data.files` | Desktop only, `null` in the browser: `read(name)` / `write(name, bytes)` for binary files, `list()`, `size()`, `openFolder()`. |
+| `ui.openDialog({ title, subtitle?, body, actions?, onClose? })` | Opens a dialog styled like Refract's settings, returns a function that closes it. |
 | `onStop(cleanup)` | Registers a function to run when the plugin stops. |
 
 Everything registered through `patcher` and `onStop` is undone automatically when the plugin stops.
+Data names are flat file names (letters, digits, `_`, `.` and `-`): a plugin can only reach its own folder.
 
 ### Module lookups (`context.modules` and `Refract.modules`)
 
