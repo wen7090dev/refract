@@ -13,6 +13,8 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "build:dev": "node scripts/build.ts --dev",
+    "dev": "node scripts/dev.ts",
+    "new-plugin": "node scripts/new-plugin.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -45,6 +45,7 @@ Themes are not part of Refract: Fluxer already has themes and Quick CSS built in
 | **MemberCount** | `member-count.js` | Shows how many members are online, and in total, under the community name. |
 | **ClearURLs** | `clear-urls.js` | Removes tracking parameters (`utm_*`, `fbclid`, `si=`…) from links in the messages you send or edit. Code is left alone. |
 | **ReadAll** | `read-all.js` | Adds a button above your communities that marks every channel as read, with an optional confirmation. |
+| **ShowMeYourName** | `show-me-your-name.js` | Shows the username next to the nickname in the chat (`Nickname @username` or `Nickname (username)`). |
 
 Their sources are in [`plugins/`](plugins). Each one is built into its own file in `dist/plugins/` and attached to every [release](../../releases).
 
@@ -87,6 +88,12 @@ The desktop installer is Windows only for now. From the sources, `pnpm desktop i
 
 - **Settings**: **User settings → Refract**, or press **Ctrl+Alt+Shift+R** anywhere in Fluxer.
 - **Plugins that rewrite Fluxer's code** (NoReplyPing, SilentTyping, ClearURLs) need a reload after being turned on or off. The settings tab says when.
+- **Backups**: **Export settings** saves which plugins are on and their options to a file (on desktop, in the `backups` folder next to
+  `plugins`). **Import settings** restores such a file; reload Fluxer afterwards.
+- **After a Fluxer update**, a plugin whose code changes no longer match Fluxer is turned off on its own, with a message in the
+  settings tab, instead of running half-patched. It comes back once Refract or the plugin is updated.
+- **Automatic safe mode**: if Fluxer does not finish starting three times in a row, the next start has every plugin turned off and
+  a yellow banner says so. **Reload with plugins** tries again.
 - **Plugins folder**: `%APPDATA%\Refract\plugins` (Windows), `~/Library/Application Support/Refract/plugins` (macOS), `~/.config/refract/plugins` (Linux).
   Files are loaded in alphabetical order when Fluxer starts.
 - **Removing a plugin**: delete its file. Refract never puts back a plugin you deleted.
@@ -103,9 +110,10 @@ Open **User settings → Refract**. The **Updates** box shows your version and l
   Going back to Stable never downgrades you: you keep your version until a newer stable one is out.
 - **Check automatically**: on by default, 20 seconds after Fluxer starts and then every 6 hours. **Check now** checks right away.
 
-When a new version is out, a small notice appears in the corner of Fluxer.
+When a new version is out, a banner appears at the top of Fluxer, like Fluxer's own banners. **What's new** shows the release notes
+without leaving Fluxer.
 
-- **Desktop**: click **Update now**, then **Reload Fluxer**. Refract downloads the new version from this repository's GitHub releases,
+- **Desktop**: click **Update**, then **Reload**. Refract downloads the new version from this repository's GitHub releases,
   checks every file against the release's `SHA256SUMS` and only then replaces its files. The official plugins you have installed
   are updated at the same time; your own plugins are never touched.
 - **Browser**: click **Download** to get the new `Refract-extension.zip`, then load it again.
@@ -143,6 +151,15 @@ Refract.plugins.register(
 ```
 
 The same file is in [`examples/plugins/hello-world.js`](examples/plugins/hello-world.js).
+From a copy of this repository, `pnpm new-plugin my-plugin --standalone` writes such a file straight into your plugins folder.
+
+Good habits:
+
+- Undo everything in `stop`, or register it with `onStop`: the user can turn your plugin off at any time.
+- Methods that patched code calls through `$self` run inside Fluxer. Catch your own errors there, and behave like Fluxer
+  would when your plugin is stopped (the patched code stays until the next reload). NoReplyPing shows how.
+- Prefer reading what Fluxer already puts in the page (`data-flx-*` attributes, such as `data-flx-message-id` or
+  `data-flx-author-username`) over class names, which change with every Fluxer build.
 
 ### Patching Fluxer's code
 
@@ -190,7 +207,12 @@ export default definePlugin({
 ```
 
 `pnpm build` turns each one into `dist/plugins/<id>.js`, a readable file that registers itself.
-To add one, create `plugins/<id>.ts`; the build, the extension and `verify-patches` pick it up automatically.
+To add one, run `pnpm new-plugin <id>`: it writes `plugins/<id>.ts` and a test in `plugins/test/`. The build, the extension
+and `verify-patches` pick it up automatically.
+
+**Development loop**: install your build once (`pnpm build`, then `pnpm desktop install`), start Fluxer with
+`--remote-debugging-port=9339`, and run `pnpm dev`. Every time you save a file in `packages/` or `plugins/`, it rebuilds,
+copies the result into Refract's folder and reloads Fluxer. Without the debugging port, press Ctrl+R in Fluxer instead.
 
 ## Plugin API
 
@@ -221,6 +243,7 @@ settings: {
 ```
 
 Every setting also accepts a `description`. Values are read with `settings.get(key)` and written with `settings.set(key, value)`.
+`settings.onChange((key) => …)` is called after any change, including from the settings tab, and returns a function that stops it.
 
 ### Context passed to `start` and `stop`
 
@@ -228,7 +251,7 @@ Every setting also accepts a `description`. Values are read with `settings.get(k
 | --- | --- |
 | `id` | The plugin id. |
 | `logger.info / warn / error` | Console output prefixed with `[Refract:<id>]`. |
-| `settings.get(key)`, `settings.set(key, value)`, `settings.all()` | The plugin's settings. |
+| `settings.get(key)`, `settings.set(key, value)`, `settings.all()`, `settings.onChange(listener)` | The plugin's settings. |
 | `patcher.before(object, method, (self, args) => newArgs?)` | Runs before a method, can change its arguments. |
 | `patcher.after(object, method, (self, args, result) => newResult?)` | Runs after a method, can change its result. |
 | `patcher.instead(object, method, (self, args, original) => result)` | Replaces a method. |
@@ -259,9 +282,10 @@ desktop app ships. The web app does not always serve it; use `findByProps` as a 
 | `Refract.version` | Refract's version. |
 | `Refract.definePlugin(definition)` | Returns the definition unchanged (gives editors type hints). |
 | `Refract.plugins.register(plugin)` | Adds a plugin. |
-| `Refract.plugins.list()` | State of every plugin (enabled, running, patch reports, last error). |
+| `Refract.plugins.list()` | State of every plugin (enabled, running, broken, patch reports, last error). |
 | `Refract.plugins.setEnabled(id, enabled)` | Turns a plugin on or off. |
 | `Refract.openSettings()` | Opens the plugin settings. |
+| `Refract.safeMode` | `true` when this start is in automatic safe mode (plugins off). |
 
 ## How it works
 
@@ -292,6 +316,8 @@ pnpm desktop install    # installs your build into the Fluxer desktop app (quit 
 | Command | What it does |
 | --- | --- |
 | `pnpm build` / `pnpm build:dev` | Builds the core, the plugins, the extension and the desktop payload into `dist/` (`build:dev`: not minified, with source maps). |
+| `pnpm dev [--port 9339]` | Rebuilds on every change, copies the build into the installed Refract and reloads Fluxer (see [Plugins in this repository](#plugins-in-this-repository)). |
+| `pnpm new-plugin <id> [--name Name] [--standalone]` | Creates a plugin and its test from a template, or with `--standalone` a single `.js` file in your plugins folder. |
 | `pnpm build:installer` | Builds `dist/installer/Refract-Installer.exe` (Node single executable application). Run `pnpm build` first. |
 | `pnpm desktop install \| repair \| uninstall \| status [--canary] [--resources <dir>]` | Same as the installer, from the sources. Also copies the plugins from `dist/desktop/plugins`. |
 | `pnpm test` | Unit tests (Vitest). |
@@ -339,7 +365,8 @@ To report a vulnerability in Refract, please open a [private security advisory](
 | --- | --- |
 | Fluxer does not start after installing | Start it with `REFRACT_DISABLE=1` (safe mode), then run the installer and pick **Uninstall** or **Install or repair**. |
 | The Refract tab is missing | Check `%APPDATA%\Refract\refract.log`. After a Fluxer update, run the installer and pick **Install or repair**. |
-| A plugin does nothing | Open the dev tools (Ctrl+Shift+I) and look for `[Refract:<id>]` messages. The settings tab lists patches that failed (`no-effect` or `error`): Fluxer probably changed, please open an issue. |
+| A plugin does nothing | Open the dev tools (Ctrl+Shift+I) and look for `[Refract:<id>]` messages. The settings tab says when a plugin was turned off because Fluxer changed: check for an update, or open an issue. |
+| A yellow "safe mode" banner | Fluxer did not finish starting three times in a row, so plugins are off for this start. Click **Reload with plugins**; if it happens again, turn plugins off one by one to find the culprit. |
 | "Fluxer is using its files" | Quit Fluxer completely (tray icon → Quit) and try again. |
 
 Safe mode on Windows:
