@@ -39,6 +39,9 @@ const refractFiles = new Map<string, string>([
 	...readdirSync(join(root, 'dist', 'plugins')).map((name): [string, string] => [name, join(root, 'dist', 'plugins', name)]),
 ]);
 
+// Every plugin on: a smoke test should notice one that breaks Fluxer or fails to start.
+const everyPlugin = Object.fromEntries([...refractFiles.keys()].filter((name) => name !== 'renderer.js').map((name) => [name.replace(/\.js$/, ''), true]));
+
 function serve(withRefract: boolean): Promise<Server> {
 	const nonce = 'refractsmoke';
 	const server = createServer((request, response) => {
@@ -118,7 +121,7 @@ async function run(withRefract: boolean): Promise<Record<string, unknown>> {
 		await send('Log.enable');
 		await send('Page.enable');
 		await send('Page.addScriptToEvaluateOnNewDocument', {
-			source: `localStorage.setItem('refract:v1:plugins', JSON.stringify({ 'no-reply-ping': true }));`,
+			source: `localStorage.setItem('refract:v1:plugins', ${JSON.stringify(JSON.stringify(everyPlugin))});`,
 		});
 		await send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
 		await new Promise((r) => setTimeout(r, 10_000));
@@ -135,8 +138,8 @@ async function run(withRefract: boolean): Promise<Record<string, unknown>> {
 					moduleMap: index?.version ?? null,
 					webpackCaptured: R ? R.modules.require(index?.entry('npm/react/index.js')?.id ?? -1) !== undefined : null,
 					reactFound: R ? typeof R.modules.findByProps('createElement', 'useState') : null,
-					plugins: R?.plugins.list().map((s) => ({ id: s.plugin.id, enabled: s.enabled, running: s.running, reports: s.reports })) ?? null,
-					patchedInPage: R ? R.modules.findByCode('shouldMention(') !== undefined : null,
+					plugins: R?.plugins.list().map((s) => ({ id: s.plugin.id, enabled: s.enabled, running: s.running, broken: s.broken, error: s.error, reports: s.reports.map((r) => r.status + ' ' + r.find) })) ?? null,
+					patchedInPage: R ? R.modules.findByCode('.reply(!!') !== undefined : null,
 					targetModuleLoaded: R ? R.modules.byPath(path) !== undefined : null,
 					rootChildren: document.querySelector('#root, [data-fluxer-root], body')?.childElementCount ?? 0,
 					bodyText: document.body?.innerText.slice(0, 80).replace(/\\s+/g, ' ') ?? '',

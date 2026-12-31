@@ -11,6 +11,8 @@ Refract adds plugins to the Fluxer desktop app and to the web app (through a bro
 
 Themes are not part of Refract: Fluxer already has themes and Quick CSS built in.
 
+The [wiki](../../wiki) has the full guides: installation, every plugin, writing your own, and troubleshooting.
+
 - [Features](#features)
 - [Plugins](#plugins)
 - [Install](#install)
@@ -156,14 +158,55 @@ From a copy of this repository, `pnpm new-plugin my-plugin --standalone` writes 
 Good habits:
 
 - Undo everything in `stop`, or register it with `onStop`: the user can turn your plugin off at any time.
+- Use [hooks](#hooks) rather than patches whenever one fits: Refract keeps them working when Fluxer changes.
 - Methods that patched code calls through `$self` run inside Fluxer. Catch your own errors there, and behave like Fluxer
-  would when your plugin is stopped (the patched code stays until the next reload). NoReplyPing shows how.
+  would when your plugin is stopped (the patched code stays until the next reload).
 - Prefer reading what Fluxer already puts in the page (`data-flx-*` attributes, such as `data-flx-message-id` or
   `data-flx-author-username`) over class names, which change with every Fluxer build.
 
+### Hooks
+
+Hooks (Refract 0.4.0 and later) let a plugin act on what happens in Fluxer without touching its code:
+
+```js
+hooks: {
+  messageSend: ({ content }) => content.replaceAll(':shrug:', '¯\\_(ツ)_/¯'),
+},
+```
+
+| Hook | Event | Return |
+| --- | --- | --- |
+| `event` | `{ type, data }` | Nothing. Everything Fluxer receives live: `MESSAGE_CREATE`, `PRESENCE_UPDATE`… |
+| `channelSelect` | `{ guildId, channelId }` | Nothing. A channel was opened. |
+| `typing` | `{ channelId }` | `false`: other people are not told that you are typing. |
+| `reply` | `{ shiftKey, mention }` | `true` or `false`: whether the reply mentions its author. |
+| `messageSend` | `{ channelId, content }` | The new text. |
+| `messageEdit` | `{ channelId, messageId, content }` | The new text. |
+| `messageDelete` | `{ channelId, messageId }` | `false`: your message is not deleted. |
+| `reaction` | `{ channelId, messageId, emoji, added }` | `false`: your reaction is not added or removed. |
+| `fileUpload` | `{ channelId, files }` | The files to attach instead. |
+| `voiceJoin` | `{ guildId, channelId }` | `false`: you do not join. |
+| `messageRender` | `{ channelId, messageId, authorId, content }` | The text to show. |
+| `notification` | `{ title, body, url }` | `false` to hide it, or `{ title, body }`. |
+| `sound` | `{ type }` | `false`: the sound is not played. |
+| `linkOpen` | `{ url }` | Another address, or `false` to open nothing. |
+| `copyText` | `{ text }` | The text to copy instead. |
+| `contextMenu` | `{ kind, message, user, channel, thread, guild }` | Items to add: `{ label, run, icon?, danger?, disabled? }`. |
+| `messageButtons` | `{ message }` | Buttons to add: `{ label, run, icon, disabled? }`. |
+| `composerButtons` | `{ channelId }` | Buttons to add: `{ label, run, icon, disabled? }`. |
+
+The [wiki](https://github.com/wen7090dev/refract/wiki/Hooks) explains each one.
+
+- The second argument is the plugin's [context](#context-passed-to-start-and-stop). Returning nothing changes nothing.
+- Several plugins can use the same hook: each one receives what the previous one returned. One that throws is skipped.
+- The code that ties hooks to Fluxer is in one file, [`hooks.ts`](packages/core/src/plugins/hooks.ts). When a Fluxer update breaks
+  a hook, fixing it there and updating Refract repairs every plugin that uses it.
+- As with patches, turning such a plugin on or off needs a reload.
+
 ### Patching Fluxer's code
 
-A plugin can rewrite parts of Fluxer before they run. This is how NoReplyPing works:
+When no hook fits, a plugin can rewrite parts of Fluxer before they run. A Fluxer update can break a patch, and only an update of
+the plugin repairs it:
 
 ```js
 Refract.plugins.register(
@@ -224,6 +267,7 @@ copies the result into Refract's folder and reloads Fluxer. Without the debuggin
 | `name`, `description`, `version` | `string` | Shown in the settings tab. |
 | `authors` | `string[]` | Shown in the settings tab. |
 | `settings` | `object` | Options shown in the settings tab, see below. |
+| `hooks` | `object` | Functions called when something happens in Fluxer, see [Hooks](#hooks). |
 | `patches` | `array` | Code rewrites, see [Patching Fluxer's code](#patching-fluxers-code). |
 | `actions` | `array` | Buttons on the plugin's card in the settings tab while it runs: `{ label, run(context) }`. |
 | `enabledByDefault` | `boolean` | Turned on until the user decides otherwise. Default `false`. |
@@ -260,6 +304,7 @@ Every setting also accepts a `description`. Values are read with `settings.get(k
 | `data.read(name)`, `data.write(name, value)`, `data.remove(name)`, `data.clear()` | JSON values kept between restarts. On desktop they are files in `%APPDATA%\Refract\data\<id>\`; in the browser, browser storage. |
 | `data.files` | Desktop only, `null` in the browser: `read(name)` / `write(name, bytes)` for binary files, `list()`, `size()`, `openFolder()`. |
 | `ui.openDialog({ title, subtitle?, body, actions?, onClose? })` | Opens a dialog styled like Refract's settings, returns a function that closes it. |
+| `ui.toast(message, type?)` | Shows one of Fluxer's short messages. `type` is `'success'` or `'error'`. |
 | `onStop(cleanup)` | Registers a function to run when the plugin stops. |
 
 Everything registered through `patcher` and `onStop` is undone automatically when the plugin stops.
@@ -274,11 +319,12 @@ Data names are flat file names (letters, digits, `_`, `.` and `-`): a plugin can
 | `storeOf(path)` | The default export of a module, usually a store. |
 | `findByProps(...names)` | First loaded export that has all these properties. |
 | `findByCode(...snippets)` | Exports of the first loaded module whose source contains all these snippets. |
+| `waitForStore(path, methods, timeoutMs?)` | Waits for a store by source path or, when the path is unknown, by the names of its methods. `null` if it never shows up. |
 | `waitFor(find, timeoutMs?)` | Calls `find` as modules load, until it returns something. Rejects after the timeout (30 s by default). |
 
 Lookups only return modules Fluxer has already loaded: Refract never runs a Fluxer module itself, because running one
 out of order can leave it half-initialised and crash the app. Source paths come from the `module-map.json` that the
-desktop app ships. The web app does not always serve it; use `findByProps` as a fallback, as MemberCount does.
+desktop app ships. The web app does not always serve it: `waitForStore` handles both, as in MemberCount.
 
 ### Global `Refract` object
 

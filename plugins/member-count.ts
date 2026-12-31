@@ -30,17 +30,14 @@ export default definePlugin({
 	name: 'MemberCount',
 	description: 'Shows how many members are online, and in total, under the community name.',
 	authors: ['Refract contributors', 'TheKodeToad (original idea, Fluke)'],
-	version: '1.0.0',
+	version: '1.1.0',
 
 	async start({ modules, logger, onStop }) {
 		let stopped = false;
 		onStop(() => {
 			stopped = true;
 		});
-		// storeOf is a cheap lookup; the props scan is the fallback for the web app, which has no module map.
-		const store = await modules
-			.waitFor(() => modules.storeOf<GuildCountStore>('fluxer_app/src/features/guild/state/GuildCount.ts'), 15_000)
-			.catch(() => modules.findByProps<GuildCountStore>('getCounts') ?? null);
+		const store = await modules.waitForStore<GuildCountStore>('fluxer_app/src/features/guild/state/GuildCount.ts', ['getCounts']);
 		if (stopped) return;
 		if (!store) {
 			logger.warn('GuildCount store not found, Fluxer probably changed');

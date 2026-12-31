@@ -112,6 +112,15 @@ export function waitFor<T>(find: () => T | undefined, timeoutMs = 30_000): Promi
 	});
 }
 
+/**
+ * Waits for one of Fluxer's stores. Its source path is tried first; when Fluxer moved the file, or serves
+ * no module map (web app), the store is recognised by the names of its methods.
+ */
+export async function waitForStore<T>(path: string, props: readonly string[], timeoutMs = 15_000): Promise<T | null> {
+	const find = (): T | undefined => (moduleIndex()?.entry(path) ? storeOf<T>(path) : findByProps<T>(...props));
+	return waitFor(find, timeoutMs).catch(() => findByProps<T>(...props) ?? null);
+}
+
 export const modules = {
 	ready: loadModuleIndex,
 	index: moduleIndex,
@@ -122,6 +131,7 @@ export const modules = {
 	findByProps,
 	findByCode,
 	waitFor,
+	waitForStore,
 };
 
 export type ModulesApi = typeof modules;

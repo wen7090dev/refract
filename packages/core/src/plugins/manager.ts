@@ -3,7 +3,9 @@ import type { PatchReport, PluginPatch } from '../patching/types.ts';
 import { isRecord, readJson, writeJson } from '../storage.ts';
 import { modules } from '../webpack/modules.ts';
 import { openDialog } from '../ui/dialog.ts';
+import { toast } from '../ui/toast.ts';
 import { createPluginData } from './data.ts';
+import { createHookDispatcher, HOOK_NAMES, HOOK_PATCHES, HOOKS_ID, type HookName, type HookRunner } from './hooks.ts';
 import { createSettings } from './settings.ts';
 import type { Plugin, PluginContext, PluginLogger, PluginSettings, ScopedPatcher, SettingsSchema } from './types.ts';
 
@@ -37,6 +39,7 @@ export class PluginManager {
 	private readonly choices: Record<string, unknown> = readJson('plugins', isRecord, {});
 	private readonly enabledAtBoot = new Set<string>();
 	private readonly listeners = new Set<() => void>();
+	private readonly dispatcher = createHookDispatcher((...args) => this.runHook(...args)) as unknown as Plugin;
 	private started = false;
 	/** Safe mode: every plugin that is not part of Refract stays off for this session, whatever was chosen. */
 	readonly safeMode: boolean;
@@ -46,7 +49,7 @@ export class PluginManager {
 	}
 
 	register(plugin: Plugin): void {
-		if (!ID_PATTERN.test(plugin.id)) throw new Error(`Invalid plugin id "${plugin.id}"`);
+		if (!ID_PATTERN.test(plugin.id) || plugin.id === HOOKS_ID) throw new Error(`Invalid plugin id "${plugin.id}"`);
 		if (this.states.has(plugin.id)) throw new Error(`Plugin "${plugin.id}" is already registered`);
 
 		const choice = this.choices[plugin.id];
@@ -74,7 +77,7 @@ export class PluginManager {
 	}
 
 	self(id: string): Plugin | undefined {
-		return this.states.get(id)?.plugin;
+		return id === HOOKS_ID ? this.dispatcher : this.states.get(id)?.plugin;
 	}
 
 	subscribe(listener: () => void): () => void {
@@ -84,15 +87,18 @@ export class PluginManager {
 
 	bootPatches(): PluginPatch[] {
 		const patches: PluginPatch[] = [];
+		const hooks = new Set<HookName>();
 		for (const state of this.states.values()) {
 			if (!this.enabledAtBoot.has(state.plugin.id)) continue;
 			for (const patch of state.plugin.patches ?? []) patches.push({ ...patch, pluginId: state.plugin.id });
+			for (const name of HOOK_NAMES) if (state.plugin.hooks?.[name]) hooks.add(name);
 		}
+		for (const name of hooks) patches.push({ ...HOOK_PATCHES[name], pluginId: HOOKS_ID });
 		return patches;
 	}
 
 	recordReports(reports: readonly PatchReport[]): void {
-		for (const report of reports) {
+		for (const report of reports.flatMap((entry) => this.perPlugin(entry))) {
 			const state = this.states.get(report.pluginId);
 			state?.reports.push(report);
 			if (report.status === 'applied' || !state) continue;
@@ -124,7 +130,7 @@ export class PluginManager {
 		state.enabled = enabled;
 		this.choices[id] = enabled;
 		writeJson('plugins', this.choices);
-		if ((state.plugin.patches?.length ?? 0) > 0) {
+		if ((state.plugin.patches?.length ?? 0) > 0 || HOOK_NAMES.some((name) => state.plugin.hooks?.[name])) {
 			state.needsReload = enabled !== this.enabledAtBoot.has(id);
 		}
 
@@ -144,6 +150,30 @@ export class PluginManager {
 		}
 	}
 
+	/** A hook's patch is shared: its report goes to every plugin that relies on it. */
+	private perPlugin(report: PatchReport): PatchReport[] {
+		if (report.pluginId !== HOOKS_ID) return [report];
+		const name = HOOK_NAMES.find((candidate) => String(HOOK_PATCHES[candidate].find) === report.find);
+		if (!name) return [];
+		return this.list()
+			.filter((state) => this.enabledAtBoot.has(state.plugin.id) && state.plugin.hooks?.[name])
+			.map((state) => ({ ...report, pluginId: state.plugin.id }));
+	}
+
+	private readonly runHook: HookRunner = (name, event, accept, apply) => {
+		for (const state of this.states.values()) {
+			const hook = state.running ? (state.plugin.hooks?.[name] as ((event: object, context: PluginContext) => unknown) | undefined) : undefined;
+			if (!hook) continue;
+			try {
+				const result: unknown = hook.call(state.plugin.hooks, event(), this.context(state.plugin));
+				if (accept(result)) apply(result);
+			} catch (error) {
+				// Fluxer is waiting for an answer: skip this plugin rather than break the action.
+				console.error(`[Refract:${state.plugin.id}] hook "${name}" threw`, error);
+			}
+		}
+	};
+
 	private context(plugin: Plugin): PluginContext {
 		const existing = this.contexts.get(plugin.id);
 		if (existing) return existing;
@@ -162,7 +192,7 @@ export class PluginManager {
 			patcher,
 			modules,
 			data: createPluginData(plugin.id),
-			ui: { openDialog },
+			ui: { openDialog, toast },
 			onStop: (cleanup) => {
 				const list = this.cleanups.get(plugin.id) ?? [];
 				list.push(cleanup);

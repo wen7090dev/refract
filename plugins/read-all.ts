@@ -46,7 +46,7 @@ export default definePlugin({
 	name: 'ReadAll',
 	description: 'Adds a button above your communities that marks every channel as read.',
 	authors: ['Refract contributors'],
-	version: '1.0.0',
+	version: '1.1.0',
 	settings: {
 		confirm: { type: 'boolean', label: 'Ask before marking everything as read', default: false },
 	},
@@ -56,9 +56,7 @@ export default definePlugin({
 		onStop(() => {
 			stopped = true;
 		});
-		const store = await modules
-			.waitFor(() => modules.storeOf<ReadStatesStore>(READ_STATES), 15_000)
-			.catch(() => modules.findByProps<ReadStatesStore>('handleBulkChannelAck', 'flushPendingAcks') ?? null);
+		const store = await modules.waitForStore<ReadStatesStore>(READ_STATES, ['handleBulkChannelAck', 'flushPendingAcks']);
 		const guilds = modules.storeOf<GuildReadStateStore>(GUILD_READ_STATE) ?? modules.findByProps<GuildReadStateStore>('anyGuildUnread', 'guildIsUnread');
 		const anyUnread = (): boolean => {
 			const value = guilds?.anyGuildUnread;

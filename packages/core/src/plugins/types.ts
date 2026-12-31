@@ -1,6 +1,7 @@
 import type { PatchDefinition } from '../patching/types.ts';
 import type { AfterHook, BeforeHook, InsteadHook, MethodKeys, Unpatch } from '../patcher.ts';
 import type { ModulesApi } from '../webpack/modules.ts';
+import type { FluxerHooks } from './hooks.ts';
 
 export type SettingDefinition =
 	| { type: 'boolean'; label: string; description?: string; default: boolean }
@@ -71,6 +72,8 @@ export interface DialogOptions {
 export interface PluginUi {
 	/** A dialog styled like Refract's settings. Returns a function that closes it. */
 	openDialog(options: DialogOptions): () => void;
+	/** One of Fluxer's own short messages. Returns false when it could not be shown. */
+	toast(message: string, type?: 'success' | 'error'): boolean;
 }
 
 export interface PluginContext<S extends SettingsSchema = SettingsSchema> {
@@ -97,6 +100,8 @@ export interface PluginDefinition<S extends SettingsSchema = SettingsSchema> {
 	authors: readonly string[];
 	version: string;
 	settings?: S;
+	/** Preferred over patches: Refract keeps these working when Fluxer changes. */
+	hooks?: FluxerHooks<S>;
 	patches?: readonly PatchDefinition[];
 	actions?: readonly PluginAction<S>[];
 	enabledByDefault?: boolean;

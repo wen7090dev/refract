@@ -1,10 +1,11 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { bundledRendererDir, findResourcesDir } from '../packages/desktop/src/paths.ts';
 import { patchChunk } from '../packages/core/src/patching/patchEngine.ts';
 import type { PluginPatch } from '../packages/core/src/patching/types.ts';
+import { HOOK_PATCHES } from '../packages/core/src/plugins/hooks.ts';
 import { settingsTabPatches } from '../packages/core/src/plugins/settingsTab.ts';
 import type { Plugin } from '../packages/core/src/plugins/types.ts';
 import { parseModuleMap, type ModuleMap } from '../packages/core/src/webpack/moduleMap.ts';
@@ -15,6 +16,7 @@ const bundled = await Promise.all(
 );
 const patchSets = [
 	{ id: 'settings-tab', patches: settingsTabPatches },
+	{ id: 'hooks', patches: Object.values(HOOK_PATCHES) },
 	...bundled.map((plugin) => ({ id: plugin.id, patches: plugin.patches ?? [] })),
 ];
 
@@ -22,6 +24,8 @@ interface Source {
 	label: string;
 	map: ModuleMap;
 	readFile(file: string): Promise<string>;
+	/** Every script, when they are cheap to read: a patch must not match outside its module either. */
+	allFiles?: string[];
 }
 
 function desktopSource(): Source | null {
@@ -34,6 +38,9 @@ function desktopSource(): Source | null {
 		label: `desktop ${map.build.version}`,
 		map,
 		readFile: async (file) => readFileSync(join(renderer, file), 'utf8'),
+		allFiles: readdirSync(join(renderer, 'assets'))
+			.filter((name) => name.endsWith('.js'))
+			.map((name) => `assets/${name}`),
 	};
 }
 
@@ -86,10 +93,10 @@ async function verify(source: Source): Promise<number> {
 			}
 
 			const statuses = await Promise.all(
-				files.map(async (file) => patchChunk(await source.readFile(file), [pluginPatch]).reports.map((r) => r.status)),
+				(source.allFiles ?? files).map(async (file) => patchChunk(await source.readFile(file), [pluginPatch]).reports.map((r) => r.status)),
 			);
 			const flat = statuses.flat();
-			if (flat.includes('applied')) {
+			if (flat.includes('applied') && (patch.all || flat.every((status) => status === 'applied'))) {
 				console.log(`  ✓  ${label}`);
 			} else {
 				const reports = statuses.flat().length === 0 ? 'find string not found' : flat.join(', ');

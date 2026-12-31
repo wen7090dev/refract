@@ -45,46 +45,14 @@ export function cleanText(text: string): string {
 		.join('');
 }
 
-let active = false;
-
 export default definePlugin({
 	id: 'clear-urls',
 	name: 'ClearURLs',
 	description: 'Removes tracking parameters (utm_*, fbclid, si=…) from links in the messages you send or edit.',
 	authors: ['Refract contributors'],
-	version: '1.0.0',
-	patches: [
-		{
-			find: 'consumeLocalSendReservation',
-			module: 'fluxer_app/src/features/messaging/commands/MessageCommands.tsx',
-			replacement: [
-				{
-					match: /(async function \i\(\i,(\i)\)\{)(let \i=\i\.default\.currentAccountKey;if\(!\i\.\i\.consumeLocalSendReservation)/,
-					replace: '$1$2=$self.cleanMessage($2);$3',
-				},
-				{
-					match: /(body:\(0,\i\.\i\)\(\{content:)(\i)(,flags:)/,
-					replace: '$1$self.clean($2)$3',
-				},
-			],
-		},
-	],
-
-	clean(content: unknown): unknown {
-		return active && typeof content === 'string' ? cleanText(content) : content;
-	},
-
-	cleanMessage<T>(message: T): T {
-		if (!active || message === null || typeof message !== 'object') return message;
-		const content = (message as { content?: unknown }).content;
-		return typeof content === 'string' ? { ...message, content: cleanText(content) } : message;
-	},
-
-	start() {
-		active = true;
-	},
-
-	stop() {
-		active = false;
+	version: '1.1.0',
+	hooks: {
+		messageSend: ({ content }) => cleanText(content),
+		messageEdit: ({ content }) => cleanText(content),
 	},
 });
