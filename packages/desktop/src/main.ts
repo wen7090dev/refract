@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, ipcMain } from 'electron';
+import { launchAutoRepair } from './autoRepair.ts';
 import { log } from './log.ts';
 import { DOWNLOAD_CHANNEL, download, releaseDownloadPrefix } from './updater.ts';
 
@@ -33,15 +33,7 @@ function armAutoRepair(): void {
 	const stub = join(__dirname, 'stub.asar');
 	if (process.platform !== 'win32' || !existsSync(script) || !existsSync(stub)) return;
 	try {
-		const args = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', script];
-		const { PSModulePath: _ignored, ...env } = process.env;
-		const child = spawn('powershell.exe', [...args, '-ResourcesDir', process.resourcesPath, '-StubPath', stub], {
-			env,
-			detached: true,
-			stdio: 'ignore',
-			windowsHide: true,
-		});
-		child.unref();
+		launchAutoRepair(script, process.resourcesPath, stub);
 	} catch (error) {
 		log('main', 'could not start auto-repair', error);
 	}

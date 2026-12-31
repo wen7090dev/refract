@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAsarFile, readAsarJson, writeAsar } from '../src/asar.ts';
 import { AUTO_REPAIR_SCRIPT, fluxerVersion, install, status, STUB_ARCHIVE, STUB_FILE, stubSource, uninstall } from '../src/installer.ts';
 
@@ -186,6 +187,25 @@ describe.runIf(process.platform === 'win32')('auto-repair script', () => {
 		expect(status(options)).toBe('installed');
 		expect(fluxerVersion(options.resourcesDir)).toBe('2026.1201.1');
 	}, 70_000);
+
+	it('still runs after the process that launched it is gone', async () => {
+		options.resourcesDir = join(root, "it's & here", 'current', 'resources');
+		mkdirSync(options.resourcesDir, { recursive: true });
+		writeFileSync(file('app.asar'), originalAsar);
+		install(options);
+		rmSync(file('_app.asar'));
+		writeFileSync(file('app.asar'), originalAsar);
+
+		const desktop = join(options.dataDir, 'desktop');
+		const launcher = pathToFileURL(resolve(import.meta.dirname, '../src/autoRepair.ts')).href;
+		const args = [join(desktop, AUTO_REPAIR_SCRIPT), options.resourcesDir, join(desktop, STUB_ARCHIVE)].map((arg) => JSON.stringify(arg));
+		const code = `import { launchAutoRepair } from ${JSON.stringify(launcher)}; launchAutoRepair(${args.join(', ')}, 2); process.exit(0);`;
+		const parent = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+		expect(parent.status).toBe(0);
+		expect(status(options)).toBe('not-installed');
+
+		await vi.waitFor(() => expect(status(options)).toBe('installed'), { timeout: 20_000, interval: 250 });
+	}, 30_000);
 
 	it('leaves things alone when there was no update', () => {
 		install(options);
