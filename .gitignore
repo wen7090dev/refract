@@ -7,3 +7,6 @@ dist/
 !.env.example
 .DS_Store
 Thumbs.db
+
+# Personal plugins: built locally, never published.
+plugins/private/

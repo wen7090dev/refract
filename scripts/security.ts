@@ -29,6 +29,7 @@ const FORBIDDEN_FILES: ReadonlyArray<[string, RegExp]> = [
 	['environment file', /(^|\/)\.env(\.(?!example$)[^/]*)?$/],
 	['key or certificate', /\.(pem|key|p12|pfx|keystore|jks)$/i],
 	['Refract settings or log', /(^|\/)(settings\.json|refract\.log|bundled-plugins\.json)$/],
+	['private plugin', /^plugins\/private\//],
 	['dependency folder or build output', /(^|\/)(node_modules|dist)\//],
 ];
 
