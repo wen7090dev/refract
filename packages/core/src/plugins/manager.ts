@@ -5,7 +5,7 @@ import { modules } from '../webpack/modules.ts';
 import { openDialog } from '../ui/dialog.ts';
 import { toast } from '../ui/toast.ts';
 import { createPluginData } from './data.ts';
-import { createHookDispatcher, HOOK_NAMES, HOOK_PATCHES, HOOKS_ID, type HookName, type HookRunner } from './hooks.ts';
+import { createHookDispatcher, HOOK_NAMES, hookPatches, HOOKS_ID, type HookName, type HookRunner } from './hooks.ts';
 import { createSettings } from './settings.ts';
 import type { Plugin, PluginContext, PluginLogger, PluginSettings, ScopedPatcher, SettingsSchema } from './types.ts';
 
@@ -93,7 +93,7 @@ export class PluginManager {
 			for (const patch of state.plugin.patches ?? []) patches.push({ ...patch, pluginId: state.plugin.id });
 			for (const name of HOOK_NAMES) if (state.plugin.hooks?.[name]) hooks.add(name);
 		}
-		for (const name of hooks) patches.push({ ...HOOK_PATCHES[name], pluginId: HOOKS_ID });
+		for (const name of hooks) for (const patch of hookPatches(name)) patches.push({ ...patch, pluginId: HOOKS_ID });
 		return patches;
 	}
 
@@ -153,7 +153,7 @@ export class PluginManager {
 	/** A hook's patch is shared: its report goes to every plugin that relies on it. */
 	private perPlugin(report: PatchReport): PatchReport[] {
 		if (report.pluginId !== HOOKS_ID) return [report];
-		const name = HOOK_NAMES.find((candidate) => String(HOOK_PATCHES[candidate].find) === report.find);
+		const name = HOOK_NAMES.find((candidate) => hookPatches(candidate).some((patch) => String(patch.find) === report.find));
 		if (!name) return [];
 		return this.list()
 			.filter((state) => this.enabledAtBoot.has(state.plugin.id) && state.plugin.hooks?.[name])

@@ -11,7 +11,7 @@ vi.stubGlobal('RefractNative', {
 
 const { writeJson } = await import('../src/storage.ts');
 const { PluginManager } = await import('../src/plugins/manager.ts');
-const { HOOK_NAMES, HOOK_PATCHES, HOOKS_ID } = await import('../src/plugins/hooks.ts');
+const { HOOK_NAMES, HOOK_PATCHES, hookPatches, HOOKS_ID } = await import('../src/plugins/hooks.ts');
 type Dispatcher = ReturnType<typeof import('../src/plugins/hooks.ts').createHookDispatcher>;
 type Hooks = import('../src/plugins/hooks.ts').FluxerHooks;
 
@@ -59,10 +59,23 @@ describe('hooks', () => {
 		const menu = { props: { user: {} } };
 		expect(call.contextMenu(menu, react, 'group', 'item')).toBe(menu);
 		expect([call.messageButtons({}, react, 'button'), call.composerButtons('1', react, 'button')]).toEqual([[], []]);
+		expect([call.headerButtons({}, react, 'button'), call.headerButtons(null, react, 'button'), call.userAreaButtons(react, 'a', 'b')]).toEqual([[], null, []]);
+		expect([
+			call.channelRead({ channelId: '1' }, { messageId: '2' }),
+			call.messagePin('1', '2', true),
+			call.inviteAccept('code'),
+			call.relationship({ kind: 'send', userId: '1' }),
+			call.messageVisible({}),
+		]).toEqual([true, true, true, true, true]);
+		expect([call.status('idle'), call.displayName('Bob', '1', undefined, undefined), call.nameTag({}, 'Bob', react)]).toEqual(['idle', 'Bob', 'Bob']);
+		const commands = [{ name: '/me' }];
+		expect(call.commandList(commands)).toBe(commands);
+		expect([call.command('1', '/me hi'), call.command('1', 'hi')]).toEqual([undefined, undefined]);
 	});
 
 	it('identifies each hook by a different piece of Fluxer', () => {
-		expect(new Set(Object.values(HOOK_PATCHES).map((patch) => String(patch.find))).size).toBe(HOOK_NAMES.length);
+		const finds = HOOK_NAMES.flatMap(hookPatches).map((patch) => String(patch.find));
+		expect(new Set(finds).size).toBe(finds.length);
 	});
 
 	it('tells plugins what Fluxer received, without login tokens', async () => {
@@ -135,6 +148,156 @@ describe('hooks', () => {
 		expect(call.contextMenu(other, react, 'group', 'item')).toBe(other);
 	});
 
+	it('describes what is being done in the same words for every plugin', async () => {
+		const seen: unknown[] = [];
+		const watch = (event: object): boolean => {
+			seen.push(event);
+			return false;
+		};
+		const { call } = await started({ one: { channelRead: watch, relationship: watch } });
+		expect(call.channelRead({ channelId: '1' }, { messageId: '2', isExplicitUserAction: true })).toBe(false);
+		expect(call.relationship({ kind: 'send-by-tag', username: 'bob' })).toBe(false);
+		call.relationship({ kind: 'block', userId: '3' });
+		expect(seen).toEqual([
+			{ channelId: '1', messageId: '2', manual: true },
+			{ action: 'send', userId: null, username: 'bob' },
+			{ action: 'block', userId: '3', username: null },
+		]);
+	});
+
+	it('changes names, adds tags and only accepts a real status', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const { call } = await started({
+			one: { displayName: ({ name, userId }) => `${name}#${userId}`, nameTag: () => '@bob', status: () => 'online' },
+			two: { nameTag: () => 'admin', status: (() => 'away') as never },
+		});
+		expect(call.displayName('Bob', '1', null, '5')).toBe('Bob#1');
+		expect(call.status('idle')).toBe('online');
+		const { children } = (call.nameTag({}, 'Bob', react) as Element).props as { children: [string, Element] };
+		expect([children[0], children[1].props.children]).toEqual(['Bob', '@bob admin']);
+	});
+
+	it('runs the slash commands of plugins', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const ran: unknown[] = [];
+		const { call } = await started({
+			one: {
+				commands: () => [
+					{ name: 'say', description: 'Says it', run: ({ args }) => args.toUpperCase() },
+					{ name: 'note', description: 'Keeps it', run: async (event) => void ran.push(event) },
+					{
+						name: 'fail',
+						description: 'Fails',
+						run: () => {
+							throw new Error('oops');
+						},
+					},
+				],
+			},
+			two: { commands: () => [{ name: 'not a name', description: '', run: () => {} }] },
+		});
+		expect(call.commandList([{ name: '/me' }])).toHaveLength(4);
+		expect(call.commandList([])[0]).toEqual({ type: 'simple', name: '/say', content: '/say', description: 'Says it' });
+		expect([call.command('1', '/SAY a\nb'), call.command('1', '/say'), call.command('1', '/sayit'), call.command('1', 'x /say')]).toEqual([
+			'A\nB',
+			null,
+			undefined,
+			undefined,
+		]);
+		expect(call.command('1', '/note  hello there')).toBeNull();
+		expect(ran).toEqual([{ channelId: '1', args: 'hello there' }]);
+		expect(call.command('1', '/fail')).toBeNull();
+		await vi.waitFor(() => expect(error).toHaveBeenCalled());
+	});
+
+	it('leaves everything else as it is when no plugin listens', async () => {
+		const { call } = await started({});
+		const open = vi.fn();
+		call.messageDoubleClick({}, open)('event');
+		expect(open).toHaveBeenCalledWith('event');
+		expect([
+			call.voiceLeave(),
+			call.voiceToggle('mute', true),
+			call.callStart('1', undefined),
+			call.screenShare(),
+			call.guildLeave('1'),
+			call.messageBookmark('1', true),
+			call.pollVote('1', '2', [1]),
+			call.profileOpen('1'),
+			call.mediaOpen([], 0),
+			call.embedVisible({}, {}),
+			call.userTyping('1', '2'),
+			call.toast({ children: 'hi' }),
+		]).toEqual(Array(12).fill(true));
+		expect(call.incomingCalls(['1', '2'])).toEqual(['1', '2']);
+		expect([call.nameColor({ user: { id: '1' }, guildId: '2' }), call.avatar('1'), call.timestamp(0, 'time')]).toEqual([null, null, null]);
+		expect([call.windowTitle('Fluxer'), call.badge(-1), call.memberTag({ id: '1' }, null, 'Bob', react)]).toEqual(['Fluxer', -1, 'Bob']);
+		expect([call.codeButtons('a', 'js', react), call.messageFooter({}, react), call.profileContent({}, react)]).toEqual([null, null, null]);
+	});
+
+	it('lets plugins change the rest of the app', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const { call } = await started({
+			one: {
+				incomingCall: ({ channelId }) => channelId !== '1',
+				nameColor: ({ userId }) => (userId === '1' ? 'red' : undefined),
+				avatar: () => 'data:,',
+				timestamp: ({ date, style }) => `${style} ${date}`,
+				windowTitle: ({ title }) => title.replace('Fluxer', 'Work'),
+				badge: ({ count }) => (count === -1 ? 0 : count),
+				messageDoubleClick: () => false,
+				codeButtons: ({ language }) => [{ label: String(language), icon: 'M0 0', run: () => {} }],
+				messageFooter: () => 'below',
+			},
+			two: { badge: () => Number.NaN, nameColor: () => '', messageFooter: () => 'too' },
+		});
+		expect(call.incomingCalls(['1', '2'])).toEqual(['2']);
+		expect([call.nameColor({ user: { id: '1' }, guildId: '2' }), call.nameColor({ user: { id: '3' }, guildId: '2' })]).toEqual(['red', null]);
+		expect([call.avatar('1'), call.timestamp(new Date(5), 'relative')]).toEqual(['data:,', 'relative 5']);
+		expect([call.windowTitle('Fluxer | x'), call.badge(-1), call.badge(3)]).toEqual(['Work | x', 0, 3]);
+		const open = vi.fn();
+		call.messageDoubleClick({}, open)('event');
+		expect(open).not.toHaveBeenCalled();
+		expect((call.codeButtons('a', '', react) as Element).props.children).toMatchObject([{ props: { title: 'null' } }]);
+		const replaceChildren = vi.fn();
+		const footer = call.messageFooter({}, react) as Element;
+		(footer.props.ref as (host: unknown) => void)({ replaceChildren });
+		(footer.props.ref as (host: unknown) => void)(null);
+		expect(replaceChildren).toHaveBeenCalledExactlyOnceWith('below', 'too');
+	});
+
+	it('filters and rewrites what is drawn or saved', async () => {
+		const { call } = await started({
+			one: {
+				messageForward: ({ channelIds, comment }) => channelIds.length < 2 && comment === null,
+				draftSave: ({ content }) => content !== 'secret',
+				noteSave: ({ note }) => note.trim(),
+				soundboardPlay: ({ soundId }) => soundId !== '1',
+				streamWatch: ({ channelId }) => channelId !== null,
+				messageHighlight: ({ message, highlighted }) => highlighted || message.content === 'refract',
+				attachmentVisible: ({ attachment }) => attachment.id !== '1',
+				reactionVisible: ({ emoji, count }) => emoji.id === null && count > 1,
+				spoiler: () => false,
+				channelName: ({ name }) => name.toUpperCase(),
+				channelVisible: ({ channel }) => channel.name !== 'off-topic',
+				userStatus: ({ userId }) => (userId === '1' ? 'dnd' : undefined),
+			},
+			two: { userStatus: (() => 'invisible') as unknown as () => 'offline' },
+		});
+		const source = { channel_id: '1', message_id: '2' };
+		expect([call.messageForward(['1'], source, ''), call.messageForward(['1', '2'], source), call.messageForward(['1'], source, 'hi')]).toEqual([true, false, false]);
+		expect([call.draftSave('1', 'secret'), call.draftSave('1', 'a')]).toEqual([false, true]);
+		expect([call.noteSave('1', ' a '), call.noteSave('1', '  '), call.noteSave('1', null)]).toEqual(['a', null, null]);
+		expect([call.soundboardPlay('1', { soundId: '1' }), call.streamWatch(undefined, '1'), call.spoiler(undefined)]).toEqual([false, false, false]);
+		expect([call.messageHighlight({ content: 'refract' }, false), call.messageHighlight({}, true), call.messageHighlight({}, false)]).toEqual([true, true, false]);
+		expect([call.attachments({}, [{ id: '1' }, { id: '2' }]), call.attachments({}, undefined)]).toEqual([[{ id: '2' }], []]);
+		const kept = { emoji: { name: '👍' }, count: 2 };
+		expect(call.reactions({}, [kept, { emoji: { id: '1', name: 'x' }, count: 5 }])).toEqual([kept]);
+		expect([call.channelName({ name: 'general' }), call.channelName({ name: null })]).toEqual(['GENERAL', '']);
+		expect(call.channels([{ name: 'general' }, { name: 'off-topic' }])).toEqual([{ name: 'general' }]);
+		expect([call.userStatus('1', 'online'), call.userStatus('2', 'offline')]).toEqual(['dnd', 'offline']);
+	});
+
 	it('patches Fluxer once per hook, however many plugins use it', async () => {
 		const { manager } = await started({ one: { typing: () => false }, two: { typing: () => true } });
 		expect(manager.bootPatches()).toEqual([{ ...HOOK_PATCHES.typing, pluginId: HOOKS_ID }]);
@@ -167,7 +330,7 @@ describe('hooks', () => {
 	it('turns off only the plugins that need a hook Fluxer broke', async () => {
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const { manager } = await started({ typist: { typing: () => false }, other: { reply: () => false } });
-		manager.recordReports([{ pluginId: HOOKS_ID, find: String(HOOK_PATCHES.typing.find), status: 'no-effect' }]);
+		manager.recordReports([{ pluginId: HOOKS_ID, find: String(hookPatches('typing')[0]?.find), status: 'no-effect' }]);
 		expect(manager.get('typist')).toMatchObject({ broken: true, running: false });
 		expect(manager.get('other')).toMatchObject({ broken: false, running: true });
 	});

@@ -186,7 +186,47 @@ hooks: {
 | `reaction` | `{ channelId, messageId, emoji, added }` | `false`: your reaction is not added or removed. |
 | `fileUpload` | `{ channelId, files }` | The files to attach instead. |
 | `voiceJoin` | `{ guildId, channelId }` | `false`: you do not join. |
+| `voiceLeave` ² | `{}` | `false`: you stay in the call. |
+| `voiceToggle` ² | `{ kind, enabled }` | `false`: you are not muted, deafened or the opposite. |
+| `callStart` ² | `{ channelId, silent }` | `false`: you do not call. |
+| `incomingCall` ² | `{ channelId }` | `false`: the call is not shown and does not ring. |
+| `screenShare` ² | `{}` | `false`: your screen is not shared. |
+| `guildLeave` ² | `{ guildId }` | `false`: you stay in the community. |
+| `messageBookmark` ² | `{ messageId, saved }` | `false`: your bookmarks do not change. |
+| `pollVote` ² | `{ channelId, messageId, answerIds }` | `false`: your vote does not change. |
+| `messageDoubleClick` ² | `{ message }` | `false`: Fluxer ignores the double click. |
+| `profileOpen` ² | `{ userId, guildId }` | `false`: the profile does not open. |
+| `mediaOpen` ² | `{ items, index, channelId, messageId }` | `false`: the image or video does not open. |
+| `channelRead` ² | `{ channelId, messageId, manual }` | `false`: the channel stays unread. |
+| `messagePin` ² | `{ channelId, messageId, pinned }` | `false`: the message is not pinned or unpinned. |
+| `messageForward` ² | `{ channelIds, channelId, messageId, comment }` | `false`: the message is not forwarded. |
+| `draftSave` ² | `{ channelId, content }` | `false`: what you typed is not kept for later. |
+| `noteSave` ² | `{ userId, note }` | The text to save. |
+| `soundboardPlay` ² | `{ channelId, soundId }` | `false`: the sound is not played. |
+| `streamWatch` ² | `{ channelId, userId }` | `false`: the stream does not open. |
+| `inviteAccept` ² | `{ code }` | `false`: you do not join. |
+| `relationship` ² | `{ action, userId, username }` | `false`: no friend request, block, etc. |
+| `status` ² | `{ status }` | The status that other people see. |
 | `messageRender` | `{ channelId, messageId, authorId, content }` | The text to show. |
+| `messageVisible` ² | `{ message }` | `false`: the message is hidden on your side. |
+| `messageHighlight` ² | `{ message, highlighted }` | `true`: the message is highlighted like a mention; `false`: it is not. |
+| `attachmentVisible` ² | `{ message, attachment }` | `false`: the file is hidden. |
+| `reactionVisible` ² | `{ message, emoji, count }` | `false`: the reaction is hidden. |
+| `spoiler` ² | `{ channelId }` | `false`: images, files and embeds marked as spoilers are shown right away. |
+| `channelName` ² | `{ channel, name }` | The name to show in the channel list. |
+| `channelVisible` ² | `{ channel }` | `false`: the channel is hidden from the list. |
+| `userStatus` ² | `{ userId, status }` | The status to show for them: `online`, `idle`, `dnd` or `offline`. |
+| `displayName` ² | `{ userId, guildId, channelId, name }` | The name to show. |
+| `nameTag` ² | `{ message, name }` | A short text to add after the author's name. |
+| `memberTag` ² | `{ userId, guildId, name }` | A short text to add after a name in the member list. |
+| `nameColor` ² | `{ userId, guildId }` | A CSS color. |
+| `avatar` ² | `{ userId, guildId }` | The address of another image. |
+| `timestamp` ² | `{ date, style }` | The text to show. |
+| `embedVisible` ² | `{ message, embed }` | `false`: the embed is hidden. |
+| `userTyping` ² | `{ channelId, userId }` | `false`: they are not shown as typing. |
+| `toast` ² | `{ type, text }` | `false`: Fluxer's short message is hidden. |
+| `windowTitle` ² | `{ title }` | The title to show. |
+| `badge` ² | `{ count }` | The number to show on the app's icon. |
 | `notification` | `{ title, body, url }` | `false` to hide it, or `{ title, body }`. |
 | `sound` | `{ type }` | `false`: the sound is not played. |
 | `linkOpen` | `{ url }` | Another address, or `false` to open nothing. |
@@ -194,6 +234,14 @@ hooks: {
 | `contextMenu` | `{ kind, message, user, channel, thread, guild }` | Items to add: `{ label, run, icon?, danger?, disabled? }`. |
 | `messageButtons` | `{ message }` | Buttons to add: `{ label, run, icon, disabled? }`. |
 | `composerButtons` | `{ channelId }` | Buttons to add: `{ label, run, icon, disabled? }`. |
+| `headerButtons` ² | `{ channel }` | Buttons to add: `{ label, run, icon, disabled? }`. |
+| `userAreaButtons` ² | `{}` | Buttons to add: `{ label, run, icon, disabled? }`. |
+| `codeButtons` ² | `{ code, language }` | Buttons to add: `{ label, run, icon, disabled? }`. |
+| `messageFooter` ² | `{ message }` | A text or an element to show below the message. |
+| `profileContent` ² | `{ user }` | A text or an element to show in the profile card. |
+| `commands` ² | `{}` | Slash commands to add: `{ name, description, run }`. |
+
+² Refract 0.5.0 and later.
 
 The [wiki](https://github.com/wen7090dev/refract/wiki/Hooks) explains each one.
 
@@ -340,7 +388,7 @@ desktop app ships. The web app does not always serve it: `waitForStore` handles 
 
 ## How it works
 
-- **Loading.** On desktop, Fluxer's `app.asar` is renamed to `_app.asar` (its contents are untouched) and a tiny `app.asar` takes its place. It loads Refract's Electron code, then starts the real Fluxer. A preload script injects `renderer.js` (the core) into the page, then each `.js` file of the plugins folder. In the browser, the extension injects the same files at `document_start`.
+- **Loading.** On desktop, Fluxer's `app.asar` is renamed to `_app.asar` (its contents are untouched) and a tiny `app.asar` takes its place. It loads Refract's Electron code, then starts the real Fluxer. A preload script injects `renderer.js` (the core) into the page, then each `.js` file of the plugins folder. Fluxer's page is sandboxed and stays so: the preload has no access to files and asks the main process, which only answers Fluxer's own pages. In the browser, the extension injects the same files at `document_start`.
 - **Patching without `eval`.** Refract captures the bundler's module table, fetches Fluxer's script chunks before they run, rewrites them as text with the plugins' patches, and loads them back as `blob:` scripts, which Fluxer's content security policy already allows.
 - **Stable targets.** Plugins target source paths such as `fluxer_app/src/...` through `module-map.json` instead of minified names, so they survive most Fluxer updates. A daily CI job checks every patch against the live web app.
 

@@ -63,7 +63,21 @@ function settingControl(manager: PluginManager, state: PluginState, key: string,
 	return wrapper;
 }
 
-function pluginCard(manager: PluginManager, state: PluginState): HTMLElement {
+function optionList(manager: PluginManager, state: PluginState, opened: Set<string>): HTMLElement[] {
+	const { id, settings = {} } = state.plugin;
+	const controls = Object.entries(settings).map(([key, definition]) => settingControl(manager, state, key, definition));
+	if (controls.length < 2) return controls;
+
+	const summary = element('summary', { id: `refract-options-${id}` }, `Options (${controls.length})`);
+	const details = element('details', { className: 'refract-options', open: opened.has(id) }, summary, ...controls);
+	details.addEventListener('toggle', () => {
+		if (details.open) opened.add(id);
+		else opened.delete(id);
+	});
+	return [details];
+}
+
+function pluginCard(manager: PluginManager, state: PluginState, opened: Set<string>): HTMLElement {
 	const { plugin } = state;
 	const toggleId = `refract-toggle-${plugin.id}`;
 	const toggle = element('input', { type: 'checkbox', id: toggleId, checked: state.enabled, className: 'refract-switch' });
@@ -112,11 +126,7 @@ function pluginCard(manager: PluginManager, state: PluginState): HTMLElement {
 		card.append(element('div', { className: 'refract-actions refract-plugin-actions' }, ...buttons));
 	}
 
-	if (state.enabled && plugin.settings) {
-		for (const [key, definition] of Object.entries(plugin.settings)) {
-			card.append(settingControl(manager, state, key, definition));
-		}
-	}
+	if (state.enabled) card.append(...optionList(manager, state, opened));
 	return card;
 }
 
@@ -188,14 +198,17 @@ export function mountPluginList(container: HTMLElement, manager: PluginManager, 
 	if (safeNotice) container.append(safeNotice);
 	container.append(list, actions, backupStatus);
 
+	const opened = new Set<string>();
 	const render = (): void => {
+		const focusedId = document.activeElement?.id;
 		const visible = manager.list().filter((state) => !state.plugin.required);
 		list.replaceChildren(
 			...(visible.length > 0
-				? visible.map((state) => pluginCard(manager, state))
+				? visible.map((state) => pluginCard(manager, state, opened))
 				: [element('p', { className: 'refract-empty' }, 'No plugins installed.')]),
 		);
 		reloadButton.hidden = !restored && !visible.some((state) => state.needsReload);
+		if (focusedId && document.activeElement?.id !== focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
 	};
 
 	const unsubscribe = manager.subscribe(render);

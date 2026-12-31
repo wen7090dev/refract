@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { bundledRendererDir, findResourcesDir } from '../packages/desktop/src/paths.ts';
 import { patchChunk } from '../packages/core/src/patching/patchEngine.ts';
 import type { PluginPatch } from '../packages/core/src/patching/types.ts';
-import { HOOK_PATCHES } from '../packages/core/src/plugins/hooks.ts';
+import { HOOK_NAMES, hookPatches } from '../packages/core/src/plugins/hooks.ts';
 import { settingsTabPatches } from '../packages/core/src/plugins/settingsTab.ts';
 import type { Plugin } from '../packages/core/src/plugins/types.ts';
 import { parseModuleMap, type ModuleMap } from '../packages/core/src/webpack/moduleMap.ts';
@@ -16,7 +16,7 @@ const bundled = await Promise.all(
 );
 const patchSets = [
 	{ id: 'settings-tab', patches: settingsTabPatches },
-	{ id: 'hooks', patches: Object.values(HOOK_PATCHES) },
+	{ id: 'hooks', patches: HOOK_NAMES.flatMap(hookPatches) },
 	...bundled.map((plugin) => ({ id: plugin.id, patches: plugin.patches ?? [] })),
 ];
 

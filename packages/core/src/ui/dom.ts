@@ -32,6 +32,15 @@ const CSS = `
 .refract-setting input[type="text"], .refract-setting input[type="number"], .refract-setting select {
   max-width: 280px; padding: 6px 8px; border-radius: var(--radius-md, 6px); border: 1px solid var(--background-modifier-accent, #3a3c43);
   background: var(--background-secondary, #2b2d33); color: inherit; }
+.refract-options { margin-top: 8px; }
+.refract-options summary { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border-radius: var(--radius-md, 6px);
+  cursor: pointer; list-style: none; color: var(--text-secondary, #b5bac1); }
+.refract-options summary::-webkit-details-marker { display: none; }
+.refract-options summary::before { content: ""; width: 6px; height: 6px; margin: 0 3px; border: solid currentcolor; border-width: 0 2px 2px 0;
+  transform: rotate(-45deg); transition: transform 0.15s ease; }
+.refract-options[open] summary::before { transform: rotate(45deg); }
+.refract-options summary:hover { background: var(--background-modifier-hover, #2b2d33); }
+.refract-options summary:focus-visible { outline: 2px solid var(--brand-primary-light, #8a87ff); outline-offset: 2px; }
 .refract-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .refract-secondary { border: 0; border-radius: var(--radius-md, 6px); padding: 8px 12px; cursor: pointer;
   background: var(--background-modifier-hover, #2b2d33); color: var(--text-primary, #f2f3f5); }
