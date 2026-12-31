@@ -16,15 +16,15 @@ export default definePlugin({
 	name: 'NoReplyPing',
 	description: 'Replies no longer mention the author by default.',
 	authors: ['Refract contributors', 'TheKodeToad (original idea, Fluke)'],
-	version: '1.0.0',
+	version: '1.0.1',
 	settings,
 	patches: [
 		{
 			find: 'handleReply:',
 			module: 'fluxer_app/src/features/channel/components/MessageActionUtils.tsx',
 			replacement: {
-				match: /(handleReply:(\i)=>\{\i\(\i,\{mention:)!\2\?\.shiftKey/,
-				replace: '$1$self.shouldMention(!!$2?.shiftKey)',
+				match: /(handleReply:(\i)=>\{\i\(\i,\{suppressMention:)!!\2\?\.shiftKey/,
+				replace: '$1!$self.shouldMention(!!$2?.shiftKey)',
 			},
 		},
 	],
