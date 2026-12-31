@@ -33,12 +33,20 @@ declare module 'electron' {
 		exposeInMainWorld(key: string, api: Record<string, unknown>): void;
 	}
 
+	export interface IpcEvent {
+		readonly senderFrame: { readonly url: string; readonly parent: object | null } | null;
+		returnValue?: unknown;
+	}
+
 	interface IpcMain {
-		handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void;
+		on(channel: string, listener: (event: IpcEvent, ...args: unknown[]) => void): this;
+		handle(channel: string, listener: (event: IpcEvent, ...args: unknown[]) => unknown): void;
 	}
 
 	interface IpcRenderer {
 		invoke(channel: string, ...args: unknown[]): Promise<unknown>;
+		send(channel: string, ...args: unknown[]): void;
+		sendSync(channel: string, ...args: unknown[]): unknown;
 	}
 
 	export const app: App;

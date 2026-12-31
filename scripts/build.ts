@@ -41,16 +41,23 @@ await build({
 
 await build({
 	...shared,
-	entryPoints: {
-		main: join(root, 'packages/desktop/src/main.ts'),
-		preload: join(root, 'packages/desktop/src/preload.ts'),
-	},
-	outdir: join(dist, 'desktop'),
+	entryPoints: [join(root, 'packages/desktop/src/main.ts')],
+	outfile: join(dist, 'desktop', 'main.js'),
 	format: 'cjs',
 	platform: 'node',
 	target: 'node22',
 	external: ['electron'],
 	define: defines,
+});
+// Built for the browser: Fluxer sandboxes its page, where a preload that needs a Node module does not load at all.
+await build({
+	...shared,
+	entryPoints: [join(root, 'packages/desktop/src/preload.ts')],
+	outfile: join(dist, 'desktop', 'preload.js'),
+	format: 'cjs',
+	platform: 'browser',
+	target: 'chrome130',
+	external: ['electron'],
 });
 copyFileSync(join(dist, 'renderer.js'), join(dist, 'desktop', 'renderer.js'));
 

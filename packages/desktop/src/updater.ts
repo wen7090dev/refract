@@ -10,7 +10,6 @@ export const CORE_ASSETS: Readonly<Record<string, string>> = {
 	'refract-renderer.js': 'renderer.js',
 };
 export const CHECKSUMS_ASSET = 'SHA256SUMS';
-export const DOWNLOAD_CHANNEL = 'refract:download-release-file';
 
 export const releaseDownloadPrefix = (repo: string): string => `https://github.com/${repo}/releases/download/`;
 const PLUGIN_BANNER = /^\/\*! Refract plugin "[a-z][a-z0-9-]{1,40}"/;
